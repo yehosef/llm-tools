@@ -68,7 +68,7 @@ codex exec --json -s read-only --skip-git-repo-check \
 - **Brief:** Codex knows nothing about the conversation. Put the project's facts in the prompt: where the image is used, brand colours as hex, exact text in quotes, what to avoid.
 - **Size:** ask for a shape (square, wide landscape, tall portrait). Output comes at 1254×1254, 1536×1024 or 1024×1536; resize or convert locally (`sips`, ImageMagick, `cwebp`).
 - **Check before reporting:** Read the PNG yourself, then show the user the image and the saved path. Save beside an existing asset as `name-v2.png` unless asked to replace it.
-- **Nothing generated:** no folder exists for the thread id. Codex's last message in `$LOG` says why (usage limit, refused request).
+- **Nothing generated:** no folder exists for the thread id. Codex's last message in `$LOG` says why (usage limit, refused request, image tool timeout). After a timeout, run the same command once more.
 - **Cost:** image generation uses Codex plan limits 3–5× faster than text. Make one draft, then targeted edits; several variants only when the user wants options.
 - **Vector work:** icons or diagrams that should be SVG, or that must match an existing vector set in the repo, are written as SVG directly.
 - **Codex unavailable:** `agy -p "Generate … and save it as ./out.png"` (Antigravity) also generates images headlessly.
@@ -310,8 +310,8 @@ All tools support session persistence - build context once, ask follow-ups witho
 | Antigravity | `--model gemini-4-hydrogen-high` (default) | `--model gemini-4-hydrogen-low` | `--model gemini-4-hydrogen-xhigh` |
 
 **Current model snapshot:**
-- **Codex (verified Dec 8, 2026, CLI 0.172.0):** `gpt-6.2-sol` (default workhorse, Nov 17), `gpt-6.2-astra` (frontier, Nov 17), `gpt-6.1-terra` (efficient; visual understanding and computer use, Oct 26), `gpt-6-luna` (fast/cheap). `gpt-6.1-sol`, `gpt-6-astra` and `gpt-6-sol` remain as previous-generation options. `gpt-5.6-sol` and `gpt-5.6-terra` left the model picker on Dec 2, 2026, and threads on them switch to `gpt-6.2-sol` / `gpt-6.1-terra` from Dec 23; `gpt-5.5` retired Oct 14. A `model` in `~/.codex/config.toml` overrides the default.
-- **Claude (verified Dec 8, 2026, Claude Code 2.1.334):** `fable` → Fable 5.2, `opus` → Opus 5.5, `sonnet` → Sonnet 5.5, `haiku` → Haiku 5.5. The docs give Opus 5.5 as `default`; on the audited account `default` resolved to Fable 5.2, so name the alias. Prefer aliases unless reproducibility requires pinning a full ID.
+- **Codex (verified Dec 8, 2026, CLI 0.174.0):** `gpt-6.2-sol` (default workhorse, Nov 17), `gpt-6.2-astra` (frontier, Nov 17), `gpt-6.1-terra` (efficient; visual understanding and computer use, Oct 26), `gpt-6-luna` (fast/cheap). `gpt-6.1-sol`, `gpt-6-astra` and `gpt-6-sol` remain as previous-generation options. `gpt-5.6-sol` and `gpt-5.6-terra` left the model picker on Dec 2, 2026, and threads on them switch to `gpt-6.2-sol` / `gpt-6.1-terra` from Dec 23; `gpt-5.5` retired Oct 14. A `model` in `~/.codex/config.toml` overrides the default.
+- **Claude (verified Dec 8, 2026, Claude Code 2.1.339):** `fable` → Fable 5.2, `opus` → Opus 5.5, `sonnet` → Sonnet 5.5, `haiku` → Haiku 5.5. The docs give Opus 5.5 as `default`; on the audited account `default` resolved to Fable 5.2, so name the alias. Prefer aliases unless reproducibility requires pinning a full ID.
 - **Gemini (model pages checked Dec 8, 2026):** current IDs are `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`, `gemini-3.1-pro-preview` (access is account-dependent). The installed Gemini CLI 0.45.2 predates Gemini 4 and refuses individual logins; upstream is 0.72.1.
 - **Antigravity (verified Dec 8, 2026, agy 1.5.10 and 1.5.25):** an individual account lists only `gemini-4-hydrogen-{low,medium,high,xhigh}`. The Claude and GPT-OSS slugs it used to offer are rejected.
 

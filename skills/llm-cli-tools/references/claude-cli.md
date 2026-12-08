@@ -1,6 +1,6 @@
 # Claude CLI Reference
 
-**Audited against:** Claude Code `2.1.334`, official Claude Code / Claude Platform docs, and live test calls on December 8, 2026. Alias resolution verified live: `fable` → `claude-fable-5-2`, `opus` → `claude-opus-5-5`, `sonnet` → `claude-sonnet-5-5`, `haiku` → `claude-haiku-5-5`, `best` → `claude-opus-5-5`. `default` resolved to `claude-fable-5-2` on the audited account; the docs list Opus 5.5 as the default on all plans (see below).
+**Audited against:** Claude Code `2.1.339`, official Claude Code / Claude Platform docs, and live test calls on December 8, 2026. Alias resolution verified live: `fable` → `claude-fable-5-2`, `opus` → `claude-opus-5-5`, `sonnet` → `claude-sonnet-5-5`, `haiku` → `claude-haiku-5-5`, `best` → `claude-opus-5-5`. `default` resolved to `claude-fable-5-2` on the audited account; the docs list Opus 5.5 as the default on all plans (see below).
 
 ## Installation
 
@@ -302,8 +302,10 @@ claude -p "Compare ./before.png and ./after.png — what changed?"
 - **Hangs with no output**: stdin is an open pipe — add `< /dev/null`
 - **Huge token usage on tiny prompts**: you used `--tools ''` without `--safe-mode`/`--strict-mcp-config`, or MCP servers/CLAUDE.md are loaded — see "Lean second-opinion calls"
 - **`unknown option '--fast'`**: fast mode is `/fast` in interactive sessions only
+- **`claude -p` exits 1 with `is_error: true` under auto mode**: since 2.1.337 a headless run ends that way when auto mode could not check an action. Pick an explicit `--permission-mode`, or set `CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR=1` to opt out
+- **A plugin is missing on the first headless run**: since 2.1.335, plugins fetched during a headless first start (`-p`, Agent SDK) may load only on a later start
 - **Model not available**: check the alias table; on Bedrock/Vertex/Foundry pin full IDs
 - **Budget exceeded**: raise `--max-budget-usd` or start a new session
 
 ### Fallback Strategy
-If Claude is unavailable, use Codex with its default model (`gpt-6.1-sol`) for quality or `-m gpt-6-luna` for speed. Gemini is a fallback only for supported enterprise or paid API-key accounts.
+If Claude is unavailable, use Codex with its default model (`gpt-6.2-sol`) for quality or `-m gpt-6-luna` for speed. Gemini is a fallback only for supported enterprise or paid API-key accounts.

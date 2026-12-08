@@ -6,7 +6,7 @@ See [README.md](../../../README.md#prerequisites) for installation instructions.
 
 Quick: `npm install -g @openai/codex` or `brew install codex`
 
-**Audited against:** Codex CLI `0.172.0` (live `--help`, live model catalog via `codex debug models`, live test calls including five image generations) and the official Codex docs, release notes and pricing pages on December 8, 2026.
+**Audited against:** Codex CLI `0.174.0` (live `--help`, live model catalog via `codex debug models`, smoke tests including one image generation) and the official Codex docs, release notes and pricing pages on December 8, 2026. The detailed image tests (five generations) ran on `0.172.0` the same day.
 
 ## Authentication
 
@@ -99,8 +99,12 @@ codex exec --ignore-user-config --ignore-rules "prompt"
 | `--search` | | Enable live web search. Also works for exec when placed before the subcommand: `codex --search exec …` |
 | `--no-alt-screen` | | Inline TUI, preserves scrollback |
 | `--no-daemon` | | Run without the shared background app-server |
+| `--cloud` | | Open the session on Codex Cloud (0.174); `codex resume --cloud` reopens one |
+| `--env <ENV_ID>` | | Saved Cloud environment for a new `--cloud` thread |
 
 > **Removed:** `codex exec --full-auto` now errors (`unexpected argument`) — use `--sandbox workspace-write`. `--yolo` is not in this build's `--help`; use the long `--dangerously-bypass-approvals-and-sandbox` flag.
+
+> **Approvals in `codex exec` (0.174):** a new run applies the approval policy set in config, and `resume` / `fork` inherit the session's saved policy and reviewer (release notes). Exec rejects any approval request at once, and when the thread is set to ask a human it prints `WARNING: This thread is configured to ask a human for approval` on stderr (seen live). The warning is harmless for read-only runs. To stop it, pass `-c 'approval_policy="never"'` or `-c 'approvals_reviewer="auto_review"'`. A resumed read-only session stays read-only (checked live).
 
 ### `codex exec` Additional Flags
 
@@ -130,6 +134,7 @@ codex exec --json "prompt" < /dev/null | jq -r 'select(.type=="item.completed" a
 
 ```bash
 codex                  # Interactive TUI session
+codex --cloud          # Start a chat on Codex Cloud (--env <ENV_ID> picks a saved environment)
 codex exec "prompt"    # Non-interactive execution (alias: e)
 codex exec resume      # Resume a non-interactive session (--last or <id>); restores its sandbox and working directory, takes no -s
 codex exec fork <id>   # Fork a session into a new one
@@ -181,7 +186,7 @@ codex remote-control start | stop | pair
 
 ## Available Models
 
-**Current.** Live catalog on Dec 8, 2026 (`codex debug models`, CLI 0.172.0), launch dates from OpenAI's launch posts and the Codex changelog, API list prices from OpenAI's pricing page.
+**Current.** Live catalog on Dec 8, 2026 (`codex debug models`, CLI 0.174.0), launch dates from OpenAI's launch posts and the Codex changelog, API list prices from OpenAI's pricing page.
 
 | Model | Role | Reasoning efforts (default) | CLI context default | API price per 1M in/out |
 |-------|------|-----------------------------|---------------------|-------------------------|
@@ -231,7 +236,7 @@ codex exec "What changed between these?" -i before.png,after.png
 
 **Image generation:** built in as the `image_gen` tool (feature `image_generation`, on by default), backed by **gpt-image-2**. It works with a ChatGPT login and needs no `OPENAI_API_KEY`. A bundled `imagegen` skill (`~/.codex/skills/.system/imagegen/`) steers it; ask in plain language or with `$imagegen`. **The full flow for Claude as orchestrator is in `image-generation.md`.**
 
-Verified Dec 8, 2026 (CLI 0.172.0) with five generations: 38–69 seconds for a new image, 145 seconds for an edit of a 1536×1024 file.
+Verified Dec 8, 2026 (CLI 0.172.0) with five generations: 38–69 seconds for a new image, 145 seconds for an edit of a 1536×1024 file. Read-only generation and the output folder were re-checked on 0.174.0 with one generation.
 - **Where the file goes:** `~/.codex/generated_images/<thread-id>/exec-<uuid>.png`, whatever the sandbox. `-s read-only` is enough to generate; the caller copies the file out. With `--sandbox workspace-write` and a path named in the prompt, Codex copies it into the project itself.
 - **Thread id:** the `thread.started` event of `--json` output (also printed as `session id:` on stderr). The JSONL stream has no event for the image tool call.
 - **Sizes:** the built-in tool takes no size argument. Square requests returned 1254×1254 (also when "1024x1024" was asked for), landscape 1536×1024, portrait 1024×1536. Resize locally for exact pixels.

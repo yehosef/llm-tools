@@ -2,7 +2,7 @@
 
 Claude Code has no raster image tool. Codex has one built in: `image_gen`, backed by gpt-image-2, working with a ChatGPT login and no API key. This page is the flow for Claude as orchestrator: Claude writes the brief, Codex renders, Claude collects the file, checks it, post-processes it and delivers it.
 
-**Verified:** Dec 8, 2026, Codex CLI `0.172.0`, five live generations (square icon, wide hero, transparent edit by resuming the session, two images in one call, edit of an existing file).
+**Verified:** Dec 8, 2026, Codex CLI `0.172.0`, five live generations (square icon, wide hero, transparent edit by resuming the session, two images in one call, edit of an existing file). Read-only generation and the output folder were re-checked on `0.174.0` with one generation.
 
 ## The flow
 
@@ -161,6 +161,8 @@ Show the user the image where the client can display files, and state the saved 
 | "No prompt provided via stdin" | `-i` came before the prompt | Put the prompt first, or use `--image=file.png` |
 | Git repository error | Running outside a repo | `--skip-git-repo-check` |
 | No thread folder under `generated_images` | Nothing was generated: usage limit, refused request, or the feature is off | Read Codex's last message; `codex features list \| grep image_generation` |
+| Codex's last message says the image generation tool timed out | The image backend timed out; Codex had already retried once inside the call (seen once on Dec 8, 2026) | Run the same command again; the next attempt returned in 57 seconds |
+| `WARNING: This thread is configured to ask a human for approval` on stderr (Codex 0.174+) | `codex exec` rejects approval requests, and a read-only image run makes none | Ignore it |
 | Wrong pixel size | The tool picks from its own sizes | Resize or crop locally |
 | Misspelled text in the image | Hard words | Resume and spell the word letter by letter |
 | Codex unavailable or out of quota | — | Use a fallback below |
@@ -176,4 +178,4 @@ Show the user the image where the client can display files, and state the saved 
 
 - The prompt and every attached image are sent to OpenAI. Apply the same data rules as for code.
 - **One-liner for a human at a terminal:** `codex exec --sandbox workspace-write "Generate …, save it as ./assets/x.png" < /dev/null` has Codex copy the file into the project itself (verified, 64 seconds). The collect step above replaces that copy when Claude orchestrates.
-- Animated GIF generation sits behind the `image_generation_animation` feature flag, off by default and marked under development in 0.172.0. Untested.
+- Animated GIF generation sits behind the `image_generation_animation` feature flag, off by default and marked under development in 0.174.0. Untested.

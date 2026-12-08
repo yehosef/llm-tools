@@ -253,7 +253,7 @@ echo "-------------------------------------------------------------------"
 # what the docs claim, the skill is already stale. Failing loudly here
 # surfaces that rot early. Update both docs and these assertions together.
 
-# Verified 2026-12-08 (Codex 0.172.0, Claude Code 2.1.334)
+# Verified 2026-12-08 (Codex 0.174.0, Claude Code 2.1.339)
 DOCS_CODEX_ACCOUNT_DEFAULT="gpt-6.2-sol"   # what `codex exec` picks with no `model` in config.toml
 DOCS_CODEX_KNOWN="gpt-6.2-sol gpt-6.2-astra gpt-6.1-terra gpt-6.1-sol gpt-6-astra gpt-6-sol gpt-6-luna gpt-5.6-sol gpt-5.6-terra gpt-5.6-luna"  # a user config may pick any of these
 # alias=expected-full-id (fable skipped: ~10x the cost of sonnet per call)
