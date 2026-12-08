@@ -2,6 +2,8 @@
 # Smoke tests for llm-cli-tools skill documentation
 # Validates that documented patterns actually work with real tools
 # Run: bash skills/llm-cli-tools/test/validate.sh
+# Opt-in image generation test (uses Codex plan limits 3-5x faster than text):
+#   LLM_TOOLS_TEST_IMAGE=1 bash skills/llm-cli-tools/test/validate.sh
 #
 # Note: Claude tests use `claude -p` which works both inside and outside Claude Code.
 
@@ -251,11 +253,11 @@ echo "-------------------------------------------------------------------"
 # what the docs claim, the skill is already stale. Failing loudly here
 # surfaces that rot early. Update both docs and these assertions together.
 
-# Verified 2026-10-07 (Codex 0.160.1, Claude Code 2.1.292)
-DOCS_CODEX_ACCOUNT_DEFAULT="gpt-6.1-sol"   # what `codex exec` picks with no `model` in config.toml
-DOCS_CODEX_KNOWN="gpt-6.1-sol gpt-6-astra gpt-6-sol gpt-6-luna gpt-5.6-sol gpt-5.6-terra gpt-5.6-luna"  # a user config may pick any of these
+# Verified 2026-12-08 (Codex 0.172.0, Claude Code 2.1.334)
+DOCS_CODEX_ACCOUNT_DEFAULT="gpt-6.2-sol"   # what `codex exec` picks with no `model` in config.toml
+DOCS_CODEX_KNOWN="gpt-6.2-sol gpt-6.2-astra gpt-6.1-terra gpt-6.1-sol gpt-6-astra gpt-6-sol gpt-6-luna gpt-5.6-sol gpt-5.6-terra gpt-5.6-luna"  # a user config may pick any of these
 # alias=expected-full-id (fable skipped: ~10x the cost of sonnet per call)
-DOCS_CLAUDE_ALIASES="opus=claude-opus-5-5 sonnet=claude-sonnet-5-5 haiku=claude-haiku-4-5-20251001"
+DOCS_CLAUDE_ALIASES="opus=claude-opus-5-5 sonnet=claude-sonnet-5-5 haiku=claude-haiku-5-5"
 # Lean flags documented in claude-cli.md for cheap, clean-context calls
 CLAUDE_LEAN="--safe-mode --tools '' --no-session-persistence"
 
@@ -401,6 +403,40 @@ if $HAS_CODEX; then
     fail "codex --output-schema" "no status key in output file: $(head -c 200 "$CX_OUT" 2>/dev/null)"
   fi
   rm -f "$CX_SCHEMA" "$CX_OUT"
+fi
+
+echo ""
+
+# -------------------------------------------------------------------
+echo "6. Image Generation Flow (opt-in)"
+echo "-------------------------------------------------------------------"
+# The image flow in SKILL.md / image-generation.md depends on two undocumented
+# Codex behaviours: generation works under a read-only sandbox, and the PNG lands
+# in $CODEX_HOME/generated_images/<thread-id>/. This test fails when either changes.
+
+if ! $HAS_CODEX; then
+  skip "codex image generation" "codex not installed"
+elif [ "${LLM_TOOLS_TEST_IMAGE:-0}" != "1" ]; then
+  skip "codex image generation" "opt-in: set LLM_TOOLS_TEST_IMAGE=1 (uses plan limits 3-5x faster than text)"
+elif ! command -v jq >/dev/null 2>&1; then
+  skip "codex image generation" "jq not installed (the documented flow uses it)"
+else
+  IMG_LOG=$(mktemp)
+  run_quiet 300 codex exec --json -s read-only --skip-git-repo-check -m gpt-6-luna \
+    "Use the image generation tool to create one image: a plain red circle on a white background, square. Do not run shell commands or edit files." \
+    > "$IMG_LOG" || true
+  IMG_TID=$(jq -r 'select(.type=="thread.started").thread_id' "$IMG_LOG" 2>/dev/null | head -1)
+  IMG_DIR="${CODEX_HOME:-$HOME/.codex}/generated_images/$IMG_TID"
+  IMG_FILE=$(ls -t "$IMG_DIR"/*.png 2>/dev/null | head -1)
+  if [ -z "$IMG_TID" ]; then
+    fail "codex image generation" "no thread.started event in --json output — re-audit image-generation.md"
+  elif [ -n "$IMG_FILE" ] && [ "$(head -c 4 "$IMG_FILE" | tail -c 3)" = "PNG" ]; then
+    pass "codex generates an image read-only into generated_images/<thread-id>/ ($(basename "$IMG_FILE"))"
+  else
+    LAST=$(jq -r 'select(.type=="item.completed" and .item.type=="agent_message").item.text' "$IMG_LOG" 2>/dev/null | tail -1 | head -c 200)
+    fail "codex image generation" "no PNG in $IMG_DIR. Codex said: $LAST"
+  fi
+  rm -f "$IMG_LOG"
 fi
 
 echo ""

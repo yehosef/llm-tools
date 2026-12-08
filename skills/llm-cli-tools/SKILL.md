@@ -36,23 +36,44 @@ claude -p "Review:" --model sonnet --safe-mode --tools '' < file.py
 
 ### "Make me an image" → Codex
 
-Claude can't generate raster images. Codex can, with no extra setup or API key (built-in `image_gen` tool, gpt-image-2):
+Claude can't generate raster images. Codex can, with no extra setup or API key (built-in `image_gen` tool, gpt-image-2). Claude writes the brief and handles the file; Codex only renders.
 
 ```bash
-# Generate — needs workspace-write so Codex can copy the result into the project (~1 min)
-codex exec --sandbox workspace-write \
-  "Generate a 1024x1024 flat minimalist icon of a lighthouse, save it as ./assets/lighthouse.png" < /dev/null
+# 1. Generate. Takes 1–2.5 minutes: use a 5-minute timeout. Read-only is enough,
+#    because the image tool writes into Codex's own folder.
+LOG=$(mktemp)
+codex exec --json -s read-only --skip-git-repo-check \
+  "Use the image generation tool to create one image.
+Asset: app icon. Subject: a lighthouse. Style: flat minimalist.
+Palette: navy #0B2A5B and amber #FDB515 on white. Format: square.
+Constraints: no text. Do not run shell commands or edit files." \
+  < /dev/null > "$LOG"
 
-# Edit an existing image — attach it with -i AFTER the prompt, save under a new name
-codex exec --sandbox workspace-write \
-  "Make the background transparent and the door green. Save as ./assets/lighthouse-v2.png" \
-  -i assets/lighthouse.png < /dev/null
+# 2. Collect it from ~/.codex/generated_images/<thread-id>/ and copy it into the project
+TID=$(jq -r 'select(.type=="thread.started").thread_id' "$LOG")
+cp "$(ls -t ~/.codex/generated_images/$TID/*.png | head -1)" ./assets/lighthouse.png
+
+# 3. Read the PNG to check it. Iterate in the same session, one change per round
+#    (the edit lands as a new file in the same folder).
+codex exec resume "$TID" --json --skip-git-repo-check \
+  "Edit the image you just generated: transparent background. Keep everything else identical." \
+  < /dev/null > "$LOG"
+
+# Edit an existing file instead: attach it with -i AFTER the prompt, then collect as in step 2
+codex exec --json -s read-only --skip-git-repo-check \
+  "Image 1 is the edit target. Make the door green; keep everything else unchanged." \
+  -i assets/lighthouse.png < /dev/null > "$LOG"
 ```
 
-- Name the output path in the prompt. Without one, the file stays under `~/.codex/generated_images/<session>/`.
-- One call per distinct image. For variants, say how many and list the filenames.
-- Afterwards, look at the result yourself (Read the PNG) before reporting back, and iterate with one targeted change per call.
-- For icons/diagrams that should be SVG or match an existing vector set in the repo, write SVG directly instead.
+- **Brief:** Codex knows nothing about the conversation. Put the project's facts in the prompt: where the image is used, brand colours as hex, exact text in quotes, what to avoid.
+- **Size:** ask for a shape (square, wide landscape, tall portrait). Output comes at 1254×1254, 1536×1024 or 1024×1536; resize or convert locally (`sips`, ImageMagick, `cwebp`).
+- **Check before reporting:** Read the PNG yourself, then show the user the image and the saved path. Save beside an existing asset as `name-v2.png` unless asked to replace it.
+- **Nothing generated:** no folder exists for the thread id. Codex's last message in `$LOG` says why (usage limit, refused request).
+- **Cost:** image generation uses Codex plan limits 3–5× faster than text. Make one draft, then targeted edits; several variants only when the user wants options.
+- **Vector work:** icons or diagrams that should be SVG, or that must match an existing vector set in the repo, are written as SVG directly.
+- **Codex unavailable:** `agy -p "Generate … and save it as ./out.png"` (Antigravity) also generates images headlessly.
+
+Full flow with brief template, variants, post-processing and failure table: `references/image-generation.md`.
 
 **That's it for simple requests.** Advanced patterns (routing, escalation, consensus) are below for complex tasks.
 
@@ -81,16 +102,16 @@ codex exec --sandbox workspace-write \
 
 | Task Type | Primary | Why | Backup |
 |-----------|---------|-----|--------|
-| Large context (>250k) | Claude opus/sonnet | 1M context on every plan (Anthropic API); Codex CLI defaults to 272K | Codex with `-c model_context_window=872000` (higher cost); Gemini 3.1 Pro / 3.6 Flash (1M) for enterprise/API users |
-| Code review | Codex (default `gpt-6.1-sol`, or `codex exec review --uncommitted`) | Current Codex workhorse; dedicated review subcommand | Claude opus or sonnet |
-| Security audit | Claude opus `--effort xhigh` | Thorough analysis (Opus 5.5) | Codex `gpt-6-astra` (Plus/Pro) or `gpt-6.1-sol` at high/xhigh |
-| Quick validation | Codex `gpt-6-luna` or Claude haiku | Fast, lower-cost options | Gemini `gemini-3.5-flash-lite` where available |
-| Reasoning/logic | Claude opus or Codex `gpt-6-astra` | Frontier reasoning tiers | Codex `gpt-6.1-sol` at high effort; Gemini `gemini-3.1-pro-preview` |
-| Long autonomous work | Claude fable (Fable 5.1) | Built for long-horizon agentic runs | Codex `gpt-6.1-sol` or `gpt-6-astra` with `ultra` effort (auto task delegation) |
+| Large context (>450k) | Claude opus/sonnet | 1M context on every plan (Anthropic API); Codex's default model stops at 500K | Codex with `-c model_context_window=872000` (higher cost); Gemini 4 Hydrogen / 3.1 Pro (1M) for enterprise/API users |
+| Code review | Codex (default `gpt-6.2-sol`, or `codex exec review --uncommitted`) | Current Codex workhorse; dedicated review subcommand | Claude opus or sonnet |
+| Security audit | Claude opus `--effort xhigh` | Thorough analysis (Opus 5.5) | Codex `gpt-6.2-astra` or `gpt-6.2-sol` at high/xhigh |
+| Quick validation | Codex `gpt-6-luna` or Claude haiku (Haiku 5.5) | Fast, lowest-cost options ($0.10/$0.50 per 1M) | Gemini `gemini-3.5-flash-lite` where available |
+| Reasoning/logic | Claude opus or Codex `gpt-6.2-astra` | Frontier reasoning tiers | Codex `gpt-6.2-sol` at high effort; Gemini `gemini-3.1-pro-preview` |
+| Long autonomous work | Claude fable (Fable 5.2) | Built for long-horizon agentic runs | Codex `gpt-6.2-sol` or `gpt-6.2-astra` with `ultra` effort (auto task delegation) |
 | Research | Codex `codex --search exec` (flag goes before `exec`) | Native live web search | Gemini (Google Search grounding) for enterprise/API users |
-| Full-repo review | Claude opus (1M) or Codex (≤272K default, ≤872K raised) | Context size vs coding specialization tradeoff | Gemini 3.1 Pro (1M) |
-| Image input | Codex (`"prompt" -i screenshot.png`) | Native flag, fastest path | Claude/Gemini (path or `@file` in prompt) |
-| Image generation | Codex (built-in `image_gen`, gpt-image-2) | Works out of the box, no extension needed | Gemini `nanobanana` extension (`/generate`) |
+| Full-repo review | Claude opus (1M) or Codex (≤500K default on `gpt-6.2-sol`, ≤872K raised) | Context size vs coding specialization tradeoff | Gemini 3.1 Pro (1M) |
+| Image input | Codex (`"prompt" -i screenshot.png`; `-m gpt-6.1-terra` is its visual-understanding tier) | Native flag, fastest path | Claude/Gemini (path or `@file` in prompt) |
+| Image generation | Codex (built-in `image_gen`, gpt-image-2), with Claude writing the brief and collecting the file | Works out of the box, no API key or extension | Antigravity (`agy -p`, built-in image subagent); Gemini `nanobanana` extension (needs its own API key) |
 | Audio input | Gemini (`@meeting.mp3`) | Full audio understanding | None native — Codex/Claude can't hear audio (Codex may shell out to a local whisper if installed) |
 | Video / PDF input | Gemini (`@demo.mp4`, `@doc.pdf`) | Only tool with video input; strong multimodal | Claude (PDF/images via Read) — video: none |
 
@@ -126,7 +147,7 @@ wait
 |-----------|------------|--------|
 | 3/3 agree | HIGH | Accept result |
 | 2/3 agree | MEDIUM | Note dissent, likely accept |
-| All differ | LOW | Use a frontier reasoning model (Claude opus, or Codex `gpt-6-astra` / `gpt-6.1-sol` at high effort) as tiebreaker |
+| All differ | LOW | Use a frontier reasoning model (Claude opus, or Codex `gpt-6.2-astra` / `gpt-6.2-sol` at high effort) as tiebreaker |
 
 When synthesizing:
 1. Identify common findings across models
@@ -159,16 +180,17 @@ command -v gemini >/dev/null && gemini -p "prompt" || echo "Gemini not available
 
 | Tool | Model | Input | Output |
 |------|-------|-------|--------|
-| Gemini | `gemini-3.1-pro-preview` / `gemini-3.6-flash` / `gemini-3.5-flash-lite` | 1M tokens | 64K tokens |
-| Codex | `gpt-6.1-sol` / `gpt-6-astra` / `gpt-6-sol` / `gpt-6-luna` | 272K tokens by default in the CLI; up to 872K with `-c model_context_window=872000` (API spec 1.05M) | 128K tokens |
-| Claude | `fable` (Fable 5.1) | 1M tokens* | 128K tokens |
+| Gemini | `gemini-4-hydrogen` / `gemini-3.1-pro-preview` / `gemini-3.6-flash` | 1M tokens | 64K tokens |
+| Codex | `gpt-6.2-sol` / `gpt-6.1-terra` / `gpt-6.1-sol` | 500K tokens by default in the CLI; up to 872K with `-c model_context_window=872000` | 128K tokens |
+| Codex | `gpt-6.2-astra` / `gpt-6-astra` / `gpt-6-sol` / `gpt-6-luna` | 272K tokens by default in the CLI; up to 872K with the same override | 128K tokens |
+| Claude | `fable` (Fable 5.2) | 1M tokens* | 128K tokens |
 | Claude | `opus` (Opus 5.5) | 1M tokens* | 128K tokens |
 | Claude | `sonnet` (Sonnet 5.5) | 1M tokens* | 128K tokens |
-| Claude | `haiku` (4.5) | 200K tokens | 64K tokens |
+| Claude | `haiku` (Haiku 5.5) | 1M tokens* | 128K tokens |
 
-*On the Anthropic API, Fable 5.x, Sonnet 5+ and Opus 4.7+ get 1M context on every plan, Pro included, with no `[1m]` suffix (per Claude Code docs; 1M confirmed live on Oct 7, 2026). On Bedrock/Vertex/Foundry, check the resolved model.
+*On the Anthropic API, the Fable models, Sonnet 5+, Haiku 5.5 and Opus 4.7+ get 1M context with no `[1m]` suffix (1M input / 128K output confirmed live for all four aliases on Dec 8, 2026). On Bedrock/Vertex/Foundry, check the resolved model.
 
-**Claude and Gemini reach 1M context; Codex CLI defaults to 272K.** Raising Codex to 872K via `model_context_window` reportedly works (openai/codex#47805, ~828K usable), but on API billing any request over 272K input tokens is charged 2× input / 1.5× output. Gemini CLI stopped serving consumer/free, Google AI Pro, and Google AI Ultra accounts on June 18, 2026; enterprise licenses and paid API-key access remain supported. Individual accounts get Gemini models through **Antigravity CLI** (`agy`) instead — see `references/antigravity-cli.md`.
+**Claude and Gemini reach 1M context; Codex CLI defaults to 500K on `gpt-6.2-sol` and 272K on Astra and Luna.** Raising Codex to 872K via `model_context_window` reportedly works (openai/codex#47805, ~828K usable). On API billing any request over 272K input tokens is charged 2× input / 1.5× output, including on the 500K-default models. Gemini CLI stopped serving consumer/free, Google AI Pro, and Google AI Ultra accounts on June 18, 2026; enterprise licenses and paid API-key access remain supported. Individual accounts get Gemini models through **Antigravity CLI** (`agy`) instead — see `references/antigravity-cli.md`.
 
 **For large context tasks (code review, log analysis, full-repo review):**
 ```bash
@@ -176,7 +198,7 @@ command -v gemini >/dev/null && gemini -p "prompt" || echo "Gemini not available
 claude -p "Review:" --model opus < all-source.txt
 ```
 
-**Auto-routing by size:** If input fits in ~200K, any model works. 200K–250K: any current model except Claude haiku. Above ~250K, use Claude Opus/Sonnet (1M) or Gemini 3.x on a plan that includes 1M context; Codex only with a raised `model_context_window` (default ~258K usable).
+**Auto-routing by size:** If input fits in ~250K, any model works. 250K–450K: any Claude alias, Codex's default `gpt-6.2-sol` (~475K usable), or Gemini on a plan with 1M context. Above ~450K, use Claude (1M) or Gemini; Codex only with a raised `model_context_window`. Claude haiku's price rises 5× for prompts over 100K tokens, so send large inputs to sonnet or opus.
 
 ## Feeding Files to Models
 
@@ -195,9 +217,11 @@ claude -p "Review:" --model opus < all-source.txt
 
 | Modality | Gemini | Codex | Claude |
 |----------|--------|-------|--------|
-| Image | ✅ `nanobanana` extension (`/generate`, `/edit`, …) | ✅ built-in `image_gen` tool (gpt-image-2, no setup) | ❌ (SVG authoring or image-gen MCP server only) |
+| Image | ⚠️ `nanobanana` extension (`/generate`, `/edit`, …; needs `NANOBANANA_API_KEY`) | ✅ built-in `image_gen` tool (gpt-image-2, no setup) | ❌ (SVG authoring or image-gen MCP server only) |
 | Audio (TTS) | ⚠️ API-only, no official extension | ❌ | ❌ |
 | Video | ⚠️ Veo is API-only | ❌ | ❌ |
+
+Antigravity (`agy -p`) also generates images headlessly through a built-in image subagent.
 
 ```bash
 # Image input
@@ -209,17 +233,16 @@ claude -p "Describe what's in ./shot.png"
 gemini -p "Transcribe and summarize @meeting.mp3"
 gemini -p "List UI issues you see in @demo.mp4"
 
-# Image generation
-codex exec "Generate a 1024x1024 lighthouse logo, save it here" --sandbox workspace-write
-# Gemini: gemini extensions install https://github.com/gemini-cli-extensions/nanobanana
-#         then /generate inside a session (model via NANOBANANA_MODEL env var)
+# Image generation → Codex renders, Claude collects the file (flow under Quick Start)
+codex exec --json -s read-only --skip-git-repo-check "Use the image generation tool to create one image. …" < /dev/null > "$LOG"
+# Fallback: agy -p "Generate … and save it as ./out.png"
 ```
 
 ⚠️ **Codex `-i` eats the prompt:** `-i/--image` takes multiple values, so `codex exec -i shot.png "prompt"` reads the prompt as a second image path and fails with "No prompt provided via stdin". Put the prompt first (`codex exec "prompt" -i shot.png`) or use `--image=shot.png` (comma-separate several).
 
 ⚠️ **`-i` flag collision:** In **Codex**, `-i` means `--image`. In **Gemini**, `-i` means `--prompt-interactive` (run prompt then stay interactive). Don't confuse them — copying a Codex command to Gemini won't attach an image.
 
-For Gemini and Claude, the file must live inside the workspace (or, for Gemini, an `--include-directories` path). Codex generated images land in `~/.codex/generated_images/`. See the per-tool references for details.
+For Gemini and Claude, the file must live inside the workspace (or, for Gemini, an `--include-directories` path). Codex generated images land in `~/.codex/generated_images/<thread-id>/`. See the per-tool references for details.
 
 ### Stdin Support
 
@@ -272,25 +295,27 @@ All tools support session persistence - build context once, ask follow-ups witho
 
 | Tool | Command | Best For |
 |------|---------|----------|
-| Gemini | `gemini -p "prompt" < file` | 1M context, video/audio/PDF input, image gen (nanobanana), research — for supported enterprise/API accounts |
-| Codex | `codex exec "prompt" < file` | ChatGPT/OpenAI models: code review and agentic coding (GPT-6 family), image gen (built-in), live web search |
+| Gemini | `gemini -p "prompt" < file` | 1M context, video/audio/PDF input, research — for supported enterprise/API accounts |
+| Codex | `codex exec "prompt" < file` | ChatGPT/OpenAI models: code review and agentic coding (GPT-6.2 family), image gen (built-in), live web search |
 | Claude | `claude -p "prompt" < file` | Fresh context, security analysis, 1M-context review, long autonomous work |
-| Antigravity | `agy -p "prompt"` | Gemini-family lane for individual Google accounts (post-June 2026); multi-vendor (Gemini/Claude 4.6/GPT-OSS), weekly quota |
+| Antigravity | `agy -p "prompt"` | Gemini lane for individual Google accounts (post-June 2026): Gemini 4 Hydrogen, headless image generation, weekly quota |
 
 ## Model Selection
 
 | Tool | Quality | Fast | Reasoning |
 |------|---------|------|-----------|
-| Gemini | `-m gemini-3.1-pro-preview` | `-m gemini-3.6-flash` or `-m gemini-3.5-flash-lite` | `gemini-3.1-pro-preview` |
-| Codex | default (`gpt-6.1-sol`) or `-m gpt-6-astra` (Plus/Pro) | `-m gpt-6-luna` | `-c model_reasoning_effort='"xhigh"'` (also `max`, `ultra`) |
+| Gemini | `-m gemini-3.1-pro-preview` (Gemini 4: `-m gemini-4-hydrogen`; may need a newer CLI than 0.45) | `-m gemini-3.6-flash` or `-m gemini-3.5-flash-lite` | `gemini-3.1-pro-preview` |
+| Codex | default (`gpt-6.2-sol`) or `-m gpt-6.2-astra` | `-m gpt-6-luna` | `-c model_reasoning_effort='"xhigh"'` (also `max`, `ultra`) |
 | Claude | `--model opus` (or `fable` for long autonomous runs) | `--model sonnet` or `--model haiku` | `--model opus --effort xhigh` |
+| Antigravity | `--model gemini-4-hydrogen-high` (default) | `--model gemini-4-hydrogen-low` | `--model gemini-4-hydrogen-xhigh` |
 
 **Current model snapshot:**
-- **Codex (verified Oct 7, 2026, CLI 0.160.1):** GPT-6 family — `gpt-6.1-sol` (default workhorse, Sep 29), `gpt-6-astra` (frontier, Sep 3; Plus/Pro), `gpt-6-sol` (previous workhorse), `gpt-6-luna` (fast/cheap). The GPT-5.6 Sol/Terra/Luna models are still listed as older options; `gpt-5.5` retires Oct 14, 2026; `gpt-5.4` is gone. A `model` in `~/.codex/config.toml` overrides the default.
-- **Claude (verified Oct 7, 2026, Claude Code 2.1.292):** `fable` → Fable 5.1, `opus` → Opus 5.5 (also `default`), `sonnet` → Sonnet 5.5, `haiku` → Haiku 4.5 (Haiku 5.5 announced, not yet shipped). Prefer aliases unless reproducibility requires pinning a full ID.
-- **Gemini (last checked Aug 2026):** `auto` routing by default; current IDs are `gemini-3.1-pro-preview`, `gemini-3.6-flash` (GA July 21), `gemini-3.5-flash`, `gemini-3.5-flash-lite` (access is account-dependent).
+- **Codex (verified Dec 8, 2026, CLI 0.172.0):** `gpt-6.2-sol` (default workhorse, Nov 17), `gpt-6.2-astra` (frontier, Nov 17), `gpt-6.1-terra` (efficient; visual understanding and computer use, Oct 26), `gpt-6-luna` (fast/cheap). `gpt-6.1-sol`, `gpt-6-astra` and `gpt-6-sol` remain as previous-generation options. `gpt-5.6-sol` and `gpt-5.6-terra` left the model picker on Dec 2, 2026, and threads on them switch to `gpt-6.2-sol` / `gpt-6.1-terra` from Dec 23; `gpt-5.5` retired Oct 14. A `model` in `~/.codex/config.toml` overrides the default.
+- **Claude (verified Dec 8, 2026, Claude Code 2.1.334):** `fable` → Fable 5.2, `opus` → Opus 5.5, `sonnet` → Sonnet 5.5, `haiku` → Haiku 5.5. The docs give Opus 5.5 as `default`; on the audited account `default` resolved to Fable 5.2, so name the alias. Prefer aliases unless reproducibility requires pinning a full ID.
+- **Gemini (model pages checked Dec 8, 2026):** current IDs are `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`, `gemini-3.1-pro-preview` (access is account-dependent). The installed Gemini CLI 0.45.2 predates Gemini 4 and refuses individual logins; upstream is 0.72.1.
+- **Antigravity (verified Dec 8, 2026, agy 1.5.10 and 1.5.25):** an individual account lists only `gemini-4-hydrogen-{low,medium,high,xhigh}`. The Claude and GPT-OSS slugs it used to offer are rejected.
 
-**Effort levels:** Claude `low`→`max` (Haiku has none); Codex `low`→`max`, plus `ultra` (auto task delegation) on Sol/Astra. Defaults differ by model and the docs disagree on some, so pass effort explicitly when it matters.
+**Effort levels:** Claude `low`→`max` on all four aliases; Codex `low`→`max`, plus `ultra` (auto task delegation) on Sol, Terra and Astra. Defaults differ by model and the docs disagree on some, so pass effort explicitly when it matters.
 
 ## Common Patterns
 
@@ -315,7 +340,7 @@ claude -p "Security audit:" --model opus --effort xhigh < api.py
 # Large file analysis → Gemini
 gemini -p "Analyze this log:" < large-log.txt
 
-# Code optimization → Codex (default gpt-6.1-sol)
+# Code optimization → Codex (default gpt-6.2-sol)
 codex exec "Optimize this code:" < perf.py
 ```
 
@@ -337,7 +362,7 @@ All three tool families have models with large context windows, but model and ac
 # Gemini handles large context for supported enterprise/API accounts
 gemini -p "Review this large codebase:" < all-source.txt
 
-# Codex: default 272K; raise the window for bigger inputs (costs more above 272K)
+# Codex: 500K on the default model; raise the window for bigger inputs (API billing costs more above 272K)
 codex exec -c model_context_window=872000 "Review this large codebase:" < all-source.txt
 
 # Claude opus (1M context where available)
@@ -353,8 +378,9 @@ claude -p "Analyze this summary:" --model opus <<< "$SUMMARY"
 | Tool | Access | Cost Notes |
 |------|-----------|------------|
 | Gemini | Consumer access ended June 18, 2026 | Enterprise licenses and paid API-key access remain; `gemini-3.5-flash-lite` is the cheapest current-gen tier |
-| Codex | Subscription/API dependent | API per 1M in/out: `gpt-6-luna` $0.10/$0.50, `gpt-6.1-sol` $2/$10, `gpt-6-astra` $10/$50. Over 272K input: 2×/1.5× |
-| Claude | Subscription/API dependent | API per 1M in/out: haiku $1/$5, sonnet $2/$10, opus $4/$20, fable $10/$50. Each `claude -p` call also carries ~25–30K tokens of harness prompt unless you use `--safe-mode --tools ''` |
+| Codex | Subscription/API dependent | API per 1M in/out: `gpt-6-luna` $0.10/$0.50, `gpt-6.1-terra` $1/$5, `gpt-6.2-sol` $2/$10, `gpt-6.2-astra` $8/$40. Over 272K input: 2×/1.5×. Image generation uses plan limits 3–5× faster than text |
+| Claude | Subscription/API dependent | API per 1M in/out: haiku $0.10/$0.50 (5× that for prompts over 100K tokens), sonnet $2/$10, opus $4/$20, fable $8/$40. Each `claude -p` call also carries ~25–30K tokens of harness prompt unless you use `--safe-mode --tools ''` |
+| Antigravity | Individual Google accounts | Weekly quota; one model family (Gemini 4 Hydrogen) |
 
 Strategy: Choose based on account access, data policy, and task complexity. Do not assume Gemini CLI is free or available to consumer accounts.
 
@@ -364,4 +390,5 @@ Strategy: Choose based on account access, data policy, and task complexity. Do n
 - `references/codex-cli.md` - Codex CLI details
 - `references/claude-cli.md` - Claude CLI details
 - `references/antigravity-cli.md` - Antigravity CLI (`agy`) — Gemini-family access for individual Google accounts
+- `references/image-generation.md` - Image generation flow: Claude briefs, Codex renders
 - `references/orchestration-patterns.md` - Advanced patterns

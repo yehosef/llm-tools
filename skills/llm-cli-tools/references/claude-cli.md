@@ -1,6 +1,6 @@
 # Claude CLI Reference
 
-**Audited against:** Claude Code `2.1.292`, official Claude Code / Claude Platform docs, and live test calls on October 7, 2026. Alias resolution verified live: `fable` → `claude-fable-5-1`, `opus` → `claude-opus-5-5`, `sonnet` → `claude-sonnet-5-5`, `haiku` → `claude-haiku-4-5-20251001`, `best` → `claude-fable-5-1`, `default` → `claude-opus-5-5`.
+**Audited against:** Claude Code `2.1.334`, official Claude Code / Claude Platform docs, and live test calls on December 8, 2026. Alias resolution verified live: `fable` → `claude-fable-5-2`, `opus` → `claude-opus-5-5`, `sonnet` → `claude-sonnet-5-5`, `haiku` → `claude-haiku-5-5`, `best` → `claude-opus-5-5`. `default` resolved to `claude-fable-5-2` on the audited account; the docs list Opus 5.5 as the default on all plans (see below).
 
 ## Installation
 
@@ -76,8 +76,8 @@ claude -p "What's wrong in ./shot.png?" --model sonnet --safe-mode --tools Read 
 | Flag | Description |
 |------|-------------|
 | `-p, --print` | Non-interactive mode (required for scripting). Skips the workspace trust dialog — only run in directories you trust |
-| `--model <model>` | Model alias or full name. Aliases: `fable`, `best`, `opus`, `sonnet`, `haiku`, `opusplan`, `default`, plus `[1m]` variants |
-| `--effort <level>` | `low`, `medium`, `high`, `xhigh`, `max` (Haiku 4.5 has no effort control) |
+| `--model <model>` | Model alias or full name. Aliases: `fable`, `best`, `opus`, `sonnet`, `haiku`, `opusplan`, `default`, plus `[1m]` variants (`--help` itself lists only `fable`, `opus`, `sonnet`) |
+| `--effort <level>` | `low`, `medium`, `high`, `xhigh`, `max` (all current 5.x models accept every level; Haiku 4.5 has no effort control) |
 | `--fallback-model <models>` | Fallback if primary is overloaded/unavailable; comma-separated list tried in order; primary re-tried each turn |
 | `--output-format <format>` | `text`, `json`, `stream-json` (only with `--print`) |
 | `--input-format <format>` | `text` (default), `stream-json` |
@@ -106,7 +106,7 @@ claude -p "What's wrong in ./shot.png?" --model sonnet --safe-mode --tools Read 
 | `--agents <json-or-file>` | Define custom agents as JSON (with `--print`, may be a file path) |
 | `--plugin-dir <path>` / `--plugin-url <url>` | Load a plugin (dir or .zip) for this session only (repeatable) |
 | `--disable-slash-commands` | Disable all skills |
-| `--autocompact <auto\|tokens>` | Auto-compact window (100k–1M tokens) |
+| `--autocompact <auto\|tokens>` | Auto-compact window (`auto`, or at least 100k tokens; accepts `500k`, `1M`). On 1M-context models `auto` compacts near 400K tokens |
 | `-c, --continue` | Continue most recent conversation in this directory |
 | `-r, --resume [value]` | Resume by session ID or picker |
 | `--fork-session` | New session ID when resuming (with `-r`/`-c`) |
@@ -134,13 +134,13 @@ claude -p "What's wrong in ./shot.png?" --model sonnet --safe-mode --tools Read 
 ```bash
 claude                  # Interactive mode
 claude -p "prompt"      # Print mode
-claude agents           # Manage background agents (--json [--all] for scripting)
+claude agents           # Manage background agents (--json [--all] [--cwd <path>] for scripting)
 claude attach <id>      # Open a background session in this terminal
 claude logs <id>        # Print a background session's recent output
 claude stop <id>        # Stop a background session (alias: kill)
 claude rm <id>          # Delete a background session (and its worktree when safe)
-claude respawn [id]     # Restart background session(s) on the current version
-claude auth             # Manage authentication
+claude respawn [id]     # Restart a background session, or all with --all, on the current version
+claude auth             # Manage authentication (login, logout, status)
 claude auto-mode        # Inspect/reset auto-mode classifier config
 claude doctor           # Health check
 claude import [source]  # Import config from codex, gemini, or cursor (--dry-run)
@@ -151,34 +151,35 @@ claude purge [path]     # Delete all Claude Code state for a project (replaces `
 claude setup-token      # Long-lived auth token
 claude update           # Update
 claude gateway          # Enterprise auth/telemetry gateway
-claude ultrareview      # Cloud multi-agent code review of the branch/PR (--json, --post, --timeout)
+claude ultrareview      # Cloud multi-agent code review of the branch/PR (--json, --post, --timeout, --trust-workspace for CI)
 ```
 
 ## Available Models
 
-**Current aliases on the Anthropic API** (prices per 1M tokens in/out, from Anthropic's model docs):
+**Current aliases on the Anthropic API** (prices per 1M tokens in/out, from Anthropic's pricing page; all four models take text and image input):
 
 | Alias | Model (ID) | Released | Context / max output | Price | Use for |
 |-------|-----------|----------|----------------------|-------|---------|
-| `fable` | Fable 5.1 (`claude-fable-5-1`) | Sep 1, 2026 | 1M / 128K | $10 / $50 | Longest-running, hardest autonomous work. Never the default |
+| `fable` | Fable 5.2 (`claude-fable-5-2`) | Nov 9, 2026 | 1M / 128K | $8 / $40 | Longest-running, hardest autonomous work. Not the default on any plan per the docs |
 | `opus` | Opus 5.5 (`claude-opus-5-5`) | Sep 22, 2026 | 1M / 128K | $4 / $20 | Complex reasoning, security review. **The `default` on all plans** |
 | `sonnet` | Sonnet 5.5 (`claude-sonnet-5-5`) | Sep 28, 2026 | 1M / 128K | $2 / $10 | Daily coding, balanced reviews |
-| `haiku` | Haiku 4.5 (`claude-haiku-4-5-20251001`) | Oct 2025 | 200K / 64K | $1 / $5 | Fast, cheap checks. No effort control |
+| `haiku` | Haiku 5.5 (`claude-haiku-5-5`) | Oct 7, 2026 | 1M / 128K | $0.10 / $0.50 up to 100K-token prompts; $0.50 / $2.50 above | Fast, cheap checks, classification, extraction |
 
-- `best` → Fable if your organization has access, else Opus. `opusplan` → Opus in plan mode, Sonnet otherwise (a plain `-p` call resolves to Sonnet).
-- Haiku 4.5 retires no sooner than Oct 15, 2026; Anthropic said on Sep 28 that Haiku 5.5 "will join the Claude 5.5 family in the coming weeks". Re-check `haiku` before relying on it.
-- **Older IDs still work** (verified): `claude-fable-5`, `claude-opus-5`, `claude-opus-4-8`, `claude-sonnet-5`. Also active: `claude-opus-4-7`, `claude-sonnet-4-6`. Sonnet 4.5 is deprecated (retires Nov 30, 2026).
-- Opus 5.5 is cheaper than Opus 5 ($5/$25), so routing to `opus` costs less than it did in August.
+- `best` resolves to the same model as `opus` (since Claude Code 2.1.321; verified live). `opusplan` → Opus in plan mode, Sonnet otherwise (a plain `-p` call resolves to Sonnet).
+- `default` is the account's runtime default. The Claude Code docs say it is Opus 5.5 on Pro, Max, Ultra, Team, Enterprise and the Anthropic API. On the audited account `--model default` resolved to Fable 5.2, so check `modelUsage` in the JSON output if it matters.
+- Haiku 5.5 shipped Oct 7, 2026 and `haiku` points to it since Claude Code 2.1.293. Its price rises for prompts over 100K tokens. Haiku 4.5 (`claude-haiku-4-5-20251001`) is still listed as Active on the deprecations page, with no retirement before Oct 15, 2026.
+- **Older IDs** active per the deprecations page: `claude-fable-5-1`, `claude-fable-5`, `claude-opus-5`, `claude-opus-4-8`, `claude-opus-4-7`, `claude-opus-4-6`, `claude-sonnet-5`, `claude-sonnet-4-6`. Retired on Nov 30, 2026: `claude-sonnet-4-5`. Opus 4.5 is deprecated and retires Jan 22, 2027.
+- Fable 5.2 ($8/$40) costs less than Fable 5.1 ($10/$50). Opus 5.5 ($4/$20) costs less than Opus 5 ($5/$25).
 
-**Third-party providers resolve aliases differently:** Bedrock and Vertex map `sonnet` to Sonnet 4.5; Foundry maps `opus` to Opus 4.6. Pin full IDs or set `ANTHROPIC_DEFAULT_OPUS_MODEL` / `ANTHROPIC_DEFAULT_SONNET_MODEL` / `ANTHROPIC_DEFAULT_FABLE_MODEL`.
+**Third-party providers resolve aliases differently** (per the Claude Code model docs): `sonnet` is Sonnet 4.5 on Amazon Bedrock and Sonnet 4.6 on Claude Platform on AWS; `haiku` is Haiku 4.5 on most providers other than the Anthropic API; `fable` is Fable 5 in Claude apps gateway sessions. Pin full IDs or set `ANTHROPIC_DEFAULT_OPUS_MODEL` / `ANTHROPIC_DEFAULT_SONNET_MODEL` / `ANTHROPIC_DEFAULT_FABLE_MODEL`.
 
-**Fast mode:** Opus 5.5 fast mode is up to 2.5× faster at $8/$40 per 1M. Toggle with `/fast` in an interactive session. There is **no `--fast` CLI flag** (verified: `unknown option`); in `-p` JSON output, `fast_mode_state` reports `off` with reason `sdk_opt_in_required`.
+**Fast mode:** the pricing page lists fast mode (up to 2.5× faster output) for Opus 5.5 at $8/$40 per 1M and for Fable 5.2 at $16/$80. Toggle with `/fast` in an interactive session. There is **no `--fast` CLI flag** (verified on 2.1.334: `unknown option '--fast'`); in `-p` JSON output, `fast_mode_state` is `off`.
 
-**1M context:** on the Anthropic API, Fable 5/5.1, Sonnet 5+, and Opus 4.7+ run with 1M context on **every plan, including Pro**, with no `[1m]` suffix (verified: `modelUsage.contextWindow` = 1000000 for `opus`, `sonnet`, `fable`). Only Opus 4.6 / Sonnet 4.6 still need `[1m]`. Fable usage may bill to usage credits depending on plan. `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` forces 200K.
+**1M context:** on the Anthropic API, the Fable models, Sonnet 5+, Haiku 5.5, and Opus 4.7+ run with 1M context with no `[1m]` suffix (verified: `modelUsage.contextWindow` = 1000000 and `maxOutputTokens` = 128000 for `fable`, `opus`, `sonnet`, `haiku`). Only Opus 4.6 / Sonnet 4.6 still need `[1m]`. `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` forces 200K. In interactive sessions on 1M models, `auto` compaction triggers near 400K tokens unless you set `--autocompact 1M`.
 
-**Effort:** all current Opus/Sonnet/Fable models accept `low`→`max`. Claude Code's docs say Opus 5.5 and Sonnet 5.5 default to `medium`, while the Sonnet 5.5 launch post says `high` — pass `--effort` explicitly when it matters.
+**Effort:** Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5 accept `low`, `medium`, `high`, `xhigh`, `max`. Claude Code's model docs give `medium` as the default for all four. The raw API defaults differ (Fable 5.2 `high`, Opus 5.5 `medium`, Sonnet 5.5 `high`, Haiku 5.5 `medium`). A user setting such as `effortLevel` also overrides it. Pass `--effort` explicitly when it matters.
 
-**Per-call overhead:** a trivial `claude -p` call costs roughly $0.005 (Sonnet, warm cache) to $0.15 (Opus, cold cache) and ~$0.60 for Fable on a cold cache, mostly the harness prompt. Use the lean flags above for many small calls.
+**Per-call overhead:** with the lean flags (`--safe-mode --tools ''`), a trivial `claude -p` call measured on Dec 8, 2026 cost about $0.001 (Haiku 5.5), $0.012 (Sonnet 5.5), $0.014–0.025 (Opus 5.5) and $0.06 (Fable 5.2), almost all of it cache writes of the harness prompt. A full-harness call costs more. Use the lean flags above for many small calls.
 
 ## Permission Modes
 

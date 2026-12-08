@@ -6,7 +6,7 @@ See [README.md](../../../README.md#prerequisites) for installation instructions.
 
 Quick: `npm install -g @openai/codex` or `brew install codex`
 
-**Audited against:** Codex CLI `0.160.1` (live `--help`, live model catalog via `codex debug models`, live test calls) and the official Codex docs at `learn.chatgpt.com/docs` on October 7, 2026.
+**Audited against:** Codex CLI `0.172.0` (live `--help`, live model catalog via `codex debug models`, live test calls including five image generations) and the official Codex docs, release notes and pricing pages on December 8, 2026.
 
 ## Authentication
 
@@ -26,7 +26,7 @@ codex exec "Your prompt here"
 codex e "Your prompt here"  # alias
 
 # With specific model
-codex exec -m gpt-6.1-sol "prompt"
+codex exec -m gpt-6.2-sol "prompt"
 codex exec -m gpt-6-luna "prompt"
 
 # With stdin file content (appended as <stdin> block)
@@ -63,6 +63,8 @@ codex exec --ignore-user-config --ignore-rules "prompt"
 
 ⚠️ **Stdin gotcha:** `codex exec` reads stdin whenever stdin is not a terminal, and waits for it to close. If the caller's stdin is a pipe that stays open, Codex sits there until it closes (verified: `sleep 20 | codex exec "…"` took 20s longer). When you are not feeding input, add `< /dev/null`. Claude `-p` behaves the same way.
 
+⚠️ **Untrusted directories (since 0.169).** In a directory Codex has not been told to trust, a non-interactive run ignores the project's own config and MCP servers, even with `--sandbox workspace-write`. Pass `--trust` once to save trust for the project. Plain prompts, reviews of stdin and image generation work without it.
+
 ⚠️ **`codex exec` never prompts for approval.** It runs with approval policy `never`: anything the sandbox doesn't allow fails and the failure goes back to the model. `-a/--ask-for-approval` is not accepted by `codex exec` (only by the interactive `codex`). Use `--approve-for-me` to send approval requests to an automatic reviewer model instead.
 
 ## All Options
@@ -86,6 +88,8 @@ codex exec --ignore-user-config --ignore-rules "prompt"
 | `--local-provider <provider>` | | `lmstudio` or `ollama` (pair with `--oss`) |
 | `--enable <feature>` / `--disable <feature>` | | Force a feature flag on/off (repeatable) |
 | `--strict-config` | | Error when config contains fields unknown to this CLI version |
+| `--remote <addr>` | | Run against an existing app server (`ws://`, `wss://`, `unix://`); accepted by `codex exec` since 0.171 |
+| `--remote-auth-token-env <var>` | | Env var holding the bearer token for `--remote` |
 
 ### Interactive-only flags (`codex`, not `codex exec`)
 
@@ -95,8 +99,6 @@ codex exec --ignore-user-config --ignore-rules "prompt"
 | `--search` | | Enable live web search. Also works for exec when placed before the subcommand: `codex --search exec …` |
 | `--no-alt-screen` | | Inline TUI, preserves scrollback |
 | `--no-daemon` | | Run without the shared background app-server |
-| `--remote <addr>` | | Connect TUI to a remote app server (`ws://`, `wss://`, `unix://`) |
-| `--remote-auth-token-env <var>` | | Env var holding the bearer token for `--remote` |
 
 > **Removed:** `codex exec --full-auto` now errors (`unexpected argument`) — use `--sandbox workspace-write`. `--yolo` is not in this build's `--help`; use the long `--dangerously-bypass-approvals-and-sandbox` flag.
 
@@ -109,11 +111,17 @@ codex exec --ignore-user-config --ignore-rules "prompt"
 | `--output-schema <file>` | | JSON Schema the final response must match (combine with `-o`) |
 | `--ephemeral` | | Skip session persistence |
 | `--skip-git-repo-check` | | Allow non-git directories |
+| `--trust` | | Save trust for this project (enables its config and MCP servers in later runs); persists even with `--ephemeral` |
+| `--thread-source <source>` | | Label the origin of a new or forked thread |
+| `--cyber-access-program <program>` | | Request an experimental Cyber access program for this turn (`standard`, `daybreak_blue`, `daybreak_red`) |
 | `--ignore-user-config` | | Do not load `$CODEX_HOME/config.toml` (auth still uses `CODEX_HOME`) |
 | `--ignore-rules` | | Do not load user or project `.rules` files |
 | `--color <mode>` | | `always`, `never`, `auto` |
 
 ```bash
+# The session's thread id is the first event (needed for `resume` and for finding generated images)
+codex exec --json "prompt" < /dev/null | jq -r 'select(.type=="thread.started").thread_id'
+
 # Extract just the answer from the JSONL stream
 codex exec --json "prompt" < /dev/null | jq -r 'select(.type=="item.completed" and .item.type=="agent_message") | .item.text'
 ```
@@ -123,7 +131,7 @@ codex exec --json "prompt" < /dev/null | jq -r 'select(.type=="item.completed" a
 ```bash
 codex                  # Interactive TUI session
 codex exec "prompt"    # Non-interactive execution (alias: e)
-codex exec resume      # Resume a non-interactive session (--last or <id>)
+codex exec resume      # Resume a non-interactive session (--last or <id>); restores its sandbox and working directory, takes no -s
 codex exec fork <id>   # Fork a session into a new one
 codex exec review      # Code review of the current repo (--uncommitted / --base / --commit)
 codex review           # Same review, top-level form
@@ -135,6 +143,7 @@ codex agents           # Browse all agent sessions on the shared local app-serve
 codex queue --thread <id> --message "…"   # Queue a message for an existing session
 codex archive | unarchive | delete        # Manage saved sessions
 codex migrate-rollouts # Migrate legacy local sessions to paginated history
+codex migrate-nfs-db   # Migrate SQLite databases to DELETE mode in place (experimental)
 codex apply            # Apply latest diff from Codex agent (alias: a)
 codex doctor           # Diagnose installation, auth, config, runtime
 codex update           # Update Codex CLI
@@ -172,33 +181,33 @@ codex remote-control start | stop | pair
 
 ## Available Models
 
-**Current — GPT-6 family.** Live catalog on Oct 7, 2026 (`codex debug models`, CLI 0.160.1), launch dates from the Codex changelog, API list prices from OpenAI's pricing page.
+**Current.** Live catalog on Dec 8, 2026 (`codex debug models`, CLI 0.172.0), launch dates from OpenAI's launch posts and the Codex changelog, API list prices from OpenAI's pricing page.
 
-| Model | Role | Reasoning efforts (default) | API price per 1M in/out |
-|-------|------|-----------------------------|-------------------------|
-| `gpt-6.1-sol` | **Default.** Workhorse for coding and everyday work; "near-Astra performance at lower cost" (Sep 29, 2026) | low → max, **ultra** (default `low`) | $2 / $10 |
-| `gpt-6-astra` | Frontier tier for the hardest work (Sep 3, 2026). In Codex on Plus/Pro; needs CLI ≥ 0.153 | low → max, **ultra** (default `low`) | $10 / $50 |
-| `gpt-6-sol` | Previous-generation workhorse (Sep 22, 2026) | low → max, **ultra** (default `medium`) | $2 / $10 |
-| `gpt-6-luna` | Fast and cheap — quick edits, subagents, high-volume (Sep 22, 2026) | low → max (default `medium`) | $0.10 / $0.50 |
+| Model | Role | Reasoning efforts (default) | CLI context default | API price per 1M in/out |
+|-------|------|-----------------------------|---------------------|-------------------------|
+| `gpt-6.2-sol` | **Default.** "Fast, go-to model for coding and everyday work" (Nov 17, 2026; default since CLI 0.171) | low → max, **ultra** (default `low`) | 500K | $2 / $10 |
+| `gpt-6.2-astra` | Frontier tier, "most capable model for complex coding and professional work" (Nov 17, 2026) | low → max, **ultra** (default `low`) | 272K | $8 / $40 |
+| `gpt-6.1-terra` | Efficient model for visual understanding and computer use (Oct 26, 2026) | low → max, **ultra** (default `low`) | 500K | $1 / $5 |
+| `gpt-6-luna` | Fast and cheap: quick edits, subagents, high volume | low → max (default `medium`) | 272K | $0.10 / $0.50 |
 
 - All take text + image input, support a `fast` speed tier ("2× speed, increased usage"), and work with ChatGPT and API-key auth.
-- `ultra` = maximum reasoning **with automatic task delegation** to subagents (Sol and Astra only).
-- There is no GPT-6 Terra. For everyday work use `gpt-6.1-sol` (same price as `gpt-6-sol`); `gpt-6-luna` covers the cheap end.
+- `ultra` = maximum reasoning **with automatic task delegation** to subagents (Sol, Terra and Astra).
+- Plans: the pricing page lists the 6.2 models for Plus, Pro, Business, Enterprise and Edu (Enterprise and Edu after an admin enables them); the launch post leaves out Business. Free and Go get `gpt-6-luna` only.
 
-**Older, still in the catalog:** `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna` (no retirement date announced). `gpt-5.5` is hidden and **retires Oct 14, 2026**.
-**Gone:** `gpt-5.4` / `gpt-5.4-mini` (retired Aug 31, 2026, removed from the catalog in 0.158), `gpt-5.3-codex-spark` (retired Sep 14, 2026). A hidden `codex-auto-review` model backs `--approve-for-me` and the review subcommands.
+**Previous generation, still listed:** `gpt-6.1-sol` ($2 / $10, 500K default), `gpt-6-astra` ($10 / $50), `gpt-6-sol`, `gpt-5.6-luna`. No retirement dates announced.
+**Leaving:** `gpt-5.6-sol` and `gpt-5.6-terra` were removed from the model picker on Dec 2, 2026 and are hidden in the catalog; they still run when named in `config.toml`, and existing threads switch to `gpt-6.2-sol` / `gpt-6.1-terra` from Dec 23, 2026.
+**Gone:** `gpt-5.5` (retired from Codex Oct 14, 2026), `gpt-5.4` / `gpt-5.4-mini`, `gpt-5.3-codex-spark`. A hidden `codex-auto-review` model backs `--approve-for-me` and the review subcommands.
 
-**Without `-m`**, Codex uses the account's recommended model — `gpt-6.1-sol` for a standard account (verified with `--ignore-user-config`). A `model` set in `~/.codex/config.toml` overrides that. Set reasoning effort via `/model` (interactive), `model_reasoning_effort` in config, or `-c model_reasoning_effort='"high"'` per call.
+**Without `-m`**, Codex uses the account's recommended model: `gpt-6.2-sol` for a standard account (verified with `--ignore-user-config`). A `model` set in `~/.codex/config.toml` overrides that. Set reasoning effort via `/model` (interactive), `model_reasoning_effort` in config, or `-c model_reasoning_effort='"high"'` per call.
 
 ### Context window
 
-- **CLI default: 272K tokens** (`context_window: 272000`, 95% usable ≈ 258K). Treat ~250K as the practical input limit.
-- **Can be raised to 872K** with `-c model_context_window=872000` (the catalog's `max_context_window`). The key is a documented config option and the CLI accepts it; that it works up to ~828K effective (higher values are clamped) comes from a user report in openai/codex#47805 (Sept 2026), not from OpenAI.
-- **Cost above 272K:** on API billing, a request with more than 272K input tokens is charged 2× input and 1.5× output for the whole request. How it counts against ChatGPT plan usage is undocumented.
-- API spec for the GPT-6 family: 1.05M input / 128K output. Requests to restore a larger default (openai/codex#31860, #34619) are still open.
+- **CLI default: 500K tokens** on `gpt-6.2-sol`, `gpt-6.1-terra` and `gpt-6.1-sol` (95% usable ≈ 475K); **272K** on `gpt-6.2-astra`, `gpt-6-astra`, `gpt-6-sol` and `gpt-6-luna` (≈ 258K usable).
+- **Can be raised to 872K** with `-c model_context_window=872000` (the catalog's `max_context_window`; OpenAI's models page says "up to 1M"). The key is a documented config option and the CLI accepts it; that it works up to ~828K effective (higher values are clamped) comes from a user report in openai/codex#47805 (Sept 2026).
+- **Cost above 272K:** on API billing, a request with more than 272K input tokens is charged 2× input and 1.5× output for the whole request. The threshold stayed at 272K when the default window grew to 500K. The pricing page says subscription usage carries no long-context surcharge.
 
 ```bash
-# Large input past the 272K default (expect higher cost)
+# Large input past the default window (expect higher cost on API billing)
 codex exec -c model_context_window=872000 "Review this codebase:" < all-src.txt
 ```
 
@@ -206,7 +215,7 @@ codex exec -c model_context_window=872000 "Review this codebase:" < all-src.txt
 
 | Modality | Input | Output (generation) |
 |----------|-------|---------------------|
-| Image (PNG/JPEG/GIF/WebP) | ✅ `-i/--image` flag (repeatable); paste in TUI | ✅ Built-in `image_gen` tool (gpt-image-2) |
+| Image (PNG/JPEG/GIF/WebP) | ✅ `-i/--image` flag (repeatable); paste in TUI | ✅ Built-in `image_gen` tool (gpt-image-2); see `image-generation.md` |
 | Audio | ❌ Not native in `exec` — catalog lists text + image only. Asked to transcribe, Codex goes looking for a local tool such as whisper and runs that. Realtime voice exists in the TUI only. | ❌ No TTS tool |
 | Video | ❌ | ❌ |
 | PDF | ❌ No native PDF attach (convert to images or text first) | ❌ |
@@ -220,28 +229,40 @@ codex exec "What's wrong in this UI?" -i screenshot.png
 codex exec "What changed between these?" -i before.png,after.png
 ```
 
-**Image generation:** built in as the `image_gen` tool (feature `image_generation`, on by default), backed by **gpt-image-2** — works with ChatGPT login, no `OPENAI_API_KEY` needed. A bundled `imagegen` skill (`~/.codex/skills/.system/imagegen/`) steers it; ask in plain language or with `$imagegen`.
+**Image generation:** built in as the `image_gen` tool (feature `image_generation`, on by default), backed by **gpt-image-2**. It works with a ChatGPT login and needs no `OPENAI_API_KEY`. A bundled `imagegen` skill (`~/.codex/skills/.system/imagegen/`) steers it; ask in plain language or with `$imagegen`. **The full flow for Claude as orchestrator is in `image-generation.md`.**
 
-Verified Oct 7, 2026 (CLI 0.160.1), a 1024×1024 icon took ~70s:
-- The image is generated into `~/.codex/generated_images/<session-id>/…png`, then Codex **copies it to the path you name** in the prompt. That copy needs `--sandbox workspace-write`; under `read-only` it can only report the `~/.codex` path.
-- **Edits:** put the prompt first, then attach the source with `-i`. Codex saves edits under a new name rather than overwriting unless you say to replace. Verified: a transparent-background + recolor edit came back as RGBA with real alpha, but at 1254×1254 instead of the source's 1024×1024 — state exact dimensions if they matter.
-- **Transparent backgrounds:** ask for one explicitly (supported since 0.158).
-- **Several images:** one `image_gen` call per distinct asset; name every output file.
-- Not for SVG/vector work or icons that must match an existing vector set — the skill itself says to edit those as code.
-- A fallback `scripts/image_gen.py` CLI path exists in the skill, but it needs `OPENAI_API_KEY`; the built-in tool is the default.
+Verified Dec 8, 2026 (CLI 0.172.0) with five generations: 38–69 seconds for a new image, 145 seconds for an edit of a 1536×1024 file.
+- **Where the file goes:** `~/.codex/generated_images/<thread-id>/exec-<uuid>.png`, whatever the sandbox. `-s read-only` is enough to generate; the caller copies the file out. With `--sandbox workspace-write` and a path named in the prompt, Codex copies it into the project itself.
+- **Thread id:** the `thread.started` event of `--json` output (also printed as `session id:` on stderr). The JSONL stream has no event for the image tool call.
+- **Sizes:** the built-in tool takes no size argument. Square requests returned 1254×1254 (also when "1024x1024" was asked for), landscape 1536×1024, portrait 1024×1536. Resize locally for exact pixels.
+- **Edits of a session's own image:** `codex exec resume <thread-id> "Edit the image you just generated: …"`. The edit is a new file in the same folder; a transparent-background edit came back RGBA with the geometry unchanged.
+- **Edits of a file on disk:** prompt first, then `-i file.png`, with the image's role stated ("Image 1 is the edit target").
+- **Several images:** one tool call per image inside one `codex exec`; all land in the same thread folder.
+- **Driver model:** `-m gpt-6-luna -c model_reasoning_effort='"low"'` is enough, since gpt-image-2 does the rendering.
+- **Usage:** image generation draws on the general Codex limits 3–5× faster than text turns and is unavailable on the Free plan.
+- SVG/vector work and icons that must match an existing vector set are written as code; the skill itself says so.
+- The skill's `scripts/image_gen.py` calls the Image API with `OPENAI_API_KEY` and exposes exact size, quality and variant count. The built-in tool is the default.
 
 ```bash
-# Generate into the project
-codex exec --sandbox workspace-write \
-  "Generate a 1024x1024 hero image of a lighthouse at dawn, save it as ./public/hero.png" < /dev/null
+# Generate (read-only), then collect from Codex's folder
+LOG=$(mktemp)
+codex exec --json -s read-only --skip-git-repo-check \
+  "Use the image generation tool to create one image: a wide hero illustration of a lighthouse at dawn, watercolour, no text. Do not run shell commands or edit files." \
+  < /dev/null > "$LOG"
+TID=$(jq -r 'select(.type=="thread.started").thread_id' "$LOG")
+cp "$(ls -t ~/.codex/generated_images/$TID/*.png | head -1)" ./public/hero.png
 
-# Edit / restyle an existing image (prompt before -i)
-codex exec --sandbox workspace-write \
-  "Same scene at night with a starry sky. Save as ./public/hero-night.png" -i public/hero.png < /dev/null
+# Iterate on it in the same session
+codex exec resume "$TID" --json --skip-git-repo-check \
+  "Edit the image you just generated: same scene at night with a starry sky. Keep the composition." < /dev/null > "$LOG"
 
-# Transparent cutout
+# Edit / restyle a file on disk (prompt before -i)
+codex exec --json -s read-only --skip-git-repo-check \
+  "Image 1 is the edit target. Make the background transparent; keep the subject unchanged." -i sprites/fox.png < /dev/null > "$LOG"
+
+# One-liner that has Codex copy the result into the project
 codex exec --sandbox workspace-write \
-  "Generate a 512x512 game sprite of a red fox, transparent background, save as ./sprites/fox.png" < /dev/null
+  "Generate a wide hero image of a lighthouse at dawn, save it as ./public/hero.png" < /dev/null
 ```
 
 ⚠️ **`-i` flag collision:** in Codex `-i` = `--image`; in Gemini `-i` = `--prompt-interactive`. Don't copy commands between tools blindly.
@@ -256,7 +277,7 @@ Key options:
 | `model_reasoning_effort` | `low`…`max`/`ultra` | Reasoning intensity |
 | `model_reasoning_summary` | `auto`/`concise`/`detailed`/`none` | Reasoning output |
 | `model_verbosity` | `low`/`medium`/`high` | Output detail |
-| `model_context_window` | integer (≤ 872000) | Raise the 272K default context |
+| `model_context_window` | integer (≤ 872000) | Raise the default context (500K or 272K by model) |
 | `model_auto_compact_token_limit` | integer | When to auto-compact |
 | `service_tier` | e.g. `fast` | Processing tier (fast = 2× speed, more usage) |
 | `approval_policy` | `on-request`/`never` | Approval rules (interactive) |
@@ -282,7 +303,7 @@ codex exec review --uncommitted
 codex exec -c model_reasoning_effort='"high"' "Find the race condition:" < worker.py
 
 # Frontier model for the hardest problems
-codex exec -m gpt-6-astra "Optimize this algorithm:" < algo.py
+codex exec -m gpt-6.2-astra "Optimize this algorithm:" < algo.py
 
 # Cheap/fast model for light tasks
 codex exec -m gpt-6-luna "Add type hints:" < utils.py
@@ -310,7 +331,7 @@ codex exec "Summarize the README" < /dev/null
 - **`unexpected argument '--search'`**: put `--search` before `exec` (`codex --search exec …`) or use `-c web_search='"live"'`
 - **`unexpected argument '-a'` / `'--full-auto'`**: neither exists on `codex exec`; pick a `--sandbox` (and `--approve-for-me` if you want automatic approvals)
 - **Hangs with no output**: stdin is an open pipe — add `< /dev/null`
-- **Model not available**: some models (e.g. `gpt-6-astra`) depend on plan; check `codex debug models`
+- **Model not available**: some models (e.g. `gpt-6.2-astra`) depend on plan; check `codex debug models`
 - **Sandbox permission denied**: change `-s` or add `--add-dir`
 
 ### Fallback Strategy

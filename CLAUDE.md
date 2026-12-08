@@ -7,7 +7,7 @@ A Claude Code **skill/plugin** for multi-model LLM orchestration. This is a docu
 ## Project Structure
 
 - `skills/llm-cli-tools/SKILL.md` — Core skill document (loaded into Claude Code context)
-- `skills/llm-cli-tools/references/` — Per-tool CLI references (claude, codex, gemini, orchestration patterns)
+- `skills/llm-cli-tools/references/` — Per-tool CLI references (claude, codex, gemini, antigravity), the image-generation flow, and orchestration patterns
 - `skills/llm-cli-tools/test/validate.sh` — Smoke tests validating documented patterns against real tools
 - `.claude-plugin/` — Plugin marketplace manifest (`plugin.json`, `marketplace.json`)
 - `assets/` — Marketing/design assets (not functional)
@@ -35,6 +35,8 @@ bash skills/llm-cli-tools/test/validate.sh
 ```
 
 Tests validate: tool availability, basic invocation, stdin behavior (critical), model availability, JSON output. Tests skip gracefully if a tool isn't installed.
+
+The image-generation test is opt-in because it uses Codex plan limits 3–5× faster than text: `LLM_TOOLS_TEST_IMAGE=1 bash skills/llm-cli-tools/test/validate.sh`. Run it whenever the image flow in `SKILL.md` or `references/image-generation.md` changes, or after a Codex CLI upgrade.
 
 ## Common Tasks
 

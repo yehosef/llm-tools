@@ -323,11 +323,11 @@ Route tasks to appropriate model tier based on complexity, not just size.
 
 **Tier 2 - Balanced** (medium complexity):
 - Code review, refactoring suggestions, documentation
-- Use: `gemini -p -m gemini-3.6-flash`, `claude --model sonnet`, `codex exec` (default `gpt-6.1-sol`)
+- Use: `gemini -p -m gemini-3.6-flash`, `claude --model sonnet`, `codex exec` (default `gpt-6.2-sol`)
 
 **Tier 3 - Quality** (complex reasoning):
 - Architecture decisions, security audits, complex debugging
-- Use: `gemini -p -m gemini-3.1-pro-preview`, `claude --model opus --effort xhigh` (or `max`), `codex exec -m gpt-6-astra` (Plus/Pro) or `codex exec -c model_reasoning_effort='"xhigh"'`
+- Use: `gemini -p -m gemini-3.1-pro-preview`, `claude --model opus --effort xhigh` (or `max`), `codex exec -m gpt-6.2-astra` (paid plans) or `codex exec -c model_reasoning_effort='"xhigh"'`
 
 ```bash
 #!/bin/bash
@@ -347,7 +347,7 @@ case "$TASK_TYPE" in
     ;;
   "security"|"architecture"|"debug"|"complex")
     # Tier 3: Quality - use reasoning model
-    codex exec -m gpt-6-astra "$PROMPT" || claude -p "$PROMPT" --model opus
+    codex exec -m gpt-6.2-astra "$PROMPT" || claude -p "$PROMPT" --model opus
     ;;
   *)
     # Default: balanced
@@ -538,12 +538,25 @@ claude -p "Synthesize these two diagnoses:" < <(cat /tmp/codex-view.txt /tmp/gem
 ### Generate → Review Loop
 
 ```bash
-# Codex generates an asset, Gemini (or Claude) critiques it
-codex exec "Generate a 512x512 app icon: minimalist compass, save as icon.png" --sandbox workspace-write
-gemini -p "Critique @icon.png as an app icon: contrast, legibility at 32px, uniqueness"
-# Iterate: feed the critique back to Codex with the image attached
-codex exec "Revise this icon per this critique: $(cat critique.txt). Save as icon-v2.png" -i icon.png --sandbox workspace-write
+# Codex renders, the orchestrator collects the file (full flow: image-generation.md)
+LOG=$(mktemp)
+codex exec --json -s read-only --skip-git-repo-check \
+  "Use the image generation tool to create one image: a square app icon, minimalist compass, two colours, no text. Do not run shell commands or edit files." \
+  < /dev/null > "$LOG"
+TID=$(jq -r 'select(.type=="thread.started").thread_id' "$LOG")
+cp "$(ls -t ~/.codex/generated_images/$TID/*.png | head -1)" icon.png
+
+# A second model critiques it (Claude reads the path; Antigravity takes @icon.png)
+claude -p "Critique ./icon.png as an app icon: contrast, legibility at 32px, uniqueness. Three points at most." \
+  --model sonnet < /dev/null > critique.txt
+
+# Feed the critique back into the same Codex session; the revision lands in the same folder
+codex exec resume "$TID" --json --skip-git-repo-check \
+  "Revise the icon you just generated per this critique, changing nothing else: $(cat critique.txt)" < /dev/null > "$LOG"
+cp "$(ls -t ~/.codex/generated_images/$TID/*.png | head -1)" icon-v2.png
 ```
+
+Inside Claude Code the critique step is Claude itself: Read the PNG, judge it against the brief, and resume the Codex session with one change.
 
 ### Audio/Video → Text Pipeline
 

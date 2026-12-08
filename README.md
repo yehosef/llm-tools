@@ -24,23 +24,23 @@ Claude will orchestrate the appropriate tools and synthesize the results.
 
 | Task Type | Primary Model | Why |
 |-----------|---------------|-----|
-| Large context (>250k) | Claude opus/sonnet or supported Gemini accounts | 1M context on every Claude plan (Codex CLI defaults to 272K, raisable to 872K) |
-| Code review | Codex (default `gpt-6.1-sol`, or `codex exec review`) | Current Codex workhorse plus a dedicated review subcommand |
+| Large context (>450k) | Claude opus/sonnet or supported Gemini accounts | 1M context on every Claude plan (Codex CLI defaults to 500K on `gpt-6.2-sol`, raisable to 872K) |
+| Code review | Codex (default `gpt-6.2-sol`, or `codex exec review`) | Current Codex workhorse plus a dedicated review subcommand |
 | Security audit | Claude opus (Opus 5.5, `--effort xhigh`) | Thorough analysis |
-| Quick validation | Codex `gpt-6-luna` or Claude haiku | Fast, lower-cost options |
-| Reasoning/logic | Claude opus or Codex `gpt-6-astra` | Frontier reasoning tiers |
-| Long autonomous work | Claude fable (Fable 5.1) | Built for long-horizon agentic runs |
-| Image generation | Codex (built-in `image_gen`) or Gemini (`nanobanana` extension) | Claude has no native image generation |
+| Quick validation | Codex `gpt-6-luna` or Claude haiku (Haiku 5.5) | Fast, lowest-cost options |
+| Reasoning/logic | Claude opus or Codex `gpt-6.2-astra` | Frontier reasoning tiers |
+| Long autonomous work | Claude fable (Fable 5.2) | Built for long-horizon agentic runs |
+| Image generation | Codex (built-in `image_gen`); Antigravity as fallback | Claude has no native image generation, so it writes the brief, has Codex render, then collects and checks the file |
 | Audio/video input | Gemini (`@file.mp3`, `@file.mp4`) | Only tool with native audio/video input |
 
 ## Supported Tools
 
 | Tool | Provider | Best For |
 |------|----------|----------|
-| `gemini` | Google | 1M context, video/audio/PDF input, image generation (nanobanana), research — for enterprise/paid API-key users (Gemini 3.1 Pro / 3.6 Flash) |
-| `codex` | OpenAI | ChatGPT/OpenAI models from the terminal: code review and agentic coding with the GPT-6 family (6.1 Sol, Astra, Luna); built-in image generation and live web search |
-| `claude` | Anthropic | Security analysis, long-running work with Fable 5.1, Opus 5.5 reasoning, Sonnet 5.5 daily coding; 1M context |
-| `agy` (Antigravity) | Google | Gemini-family access for individual Google accounts (free/Pro/Ultra); multi-vendor catalog (Gemini 3.5 Flash / 3.1 Pro, Claude 4.6, GPT-OSS 120B) on a weekly quota |
+| `gemini` | Google | 1M context, video/audio/PDF input, research — for enterprise/paid API-key users (Gemini 4 Hydrogen / 3.1 Pro / 3.6 Flash) |
+| `codex` | OpenAI | ChatGPT/OpenAI models from the terminal: code review and agentic coding with the GPT-6.2 family (6.2 Sol, 6.2 Astra, 6.1 Terra, Luna); built-in image generation and live web search |
+| `claude` | Anthropic | Security analysis, long-running work with Fable 5.2, Opus 5.5 reasoning, Sonnet 5.5 daily coding, Haiku 5.5 cheap checks; 1M context |
+| `agy` (Antigravity) | Google | Gemini access for individual Google accounts (free/Pro/Ultra): Gemini 4 Hydrogen on a weekly quota, with headless image generation |
 
 > **Gemini consumer transition:** Gemini CLI stopped serving free, Google AI Pro, and Google AI Ultra accounts on June 18, 2026. Google directs those users to Antigravity CLI. Gemini CLI remains supported for Gemini Code Assist Standard/Enterprise and paid Gemini or Enterprise Agent Platform API keys.
 
@@ -99,6 +99,8 @@ Once installed, ask Claude to orchestrate multiple models:
 "Use Gemini for the large log file, then have Claude analyze the summary"
 
 "Run a security audit with Claude opus"
+
+"Make a hero image for the landing page in our brand colours"
 ```
 
 Claude will automatically:
@@ -136,6 +138,7 @@ llm-tools/
 │           ├── gemini-cli.md    # Gemini CLI details
 │           ├── codex-cli.md     # Codex CLI details
 │           ├── antigravity-cli.md  # Antigravity (agy) details
+│           ├── image-generation.md  # Image flow: Claude briefs, Codex renders
 │           └── orchestration-patterns.md  # Advanced patterns
 ├── CLAUDE.md                    # Project instructions for Claude Code
 ├── CONTRIBUTING.md              # Contribution guidelines
