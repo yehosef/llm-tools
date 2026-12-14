@@ -4,9 +4,9 @@
 
 See [README.md](../../../README.md#prerequisites) for installation instructions.
 
-Quick: `npm install -g @openai/codex` or `brew install codex`
+Quick: `brew install --cask codex` (installs `/opt/homebrew/bin/codex`) or `npm install -g @openai/codex`
 
-**Audited against:** Codex CLI `0.174.0` (live `--help`, live model catalog via `codex debug models`, smoke tests including one image generation) and the official Codex docs, release notes and pricing pages on December 8, 2026. The detailed image tests (five generations) ran on `0.172.0` the same day.
+**Audited against:** Codex CLI `0.177.4` (Homebrew cask) on December 14, 2026: live `--help`, model catalog via `codex debug models`, live calls on `gpt-6.3-astra`, `gpt-6.2-astra` and `gpt-6-luna`, the `-i` argument order, three parallel runs, and the error records of the Dec 13 runs in `~/.codex/sessions/`. Docs, prices and the detailed image tests are from the Dec 8 audit (`0.172.0`–`0.174.0`).
 
 ## Authentication
 
@@ -64,6 +64,21 @@ codex exec --ignore-user-config --ignore-rules "prompt"
 ⚠️ **Stdin gotcha:** `codex exec` reads stdin whenever stdin is not a terminal, and waits for it to close. If the caller's stdin is a pipe that stays open, Codex sits there until it closes (verified: `sleep 20 | codex exec "…"` took 20s longer). When you are not feeding input, add `< /dev/null`. Claude `-p` behaves the same way.
 
 ⚠️ **Untrusted directories (since 0.169).** In a directory Codex has not been told to trust, a non-interactive run ignores the project's own config and MCP servers, even with `--sandbox workspace-write`. Pass `--trust` once to save trust for the project. Plain prompts, reviews of stdin and image generation work without it.
+
+⚠️ **Run heavy jobs one at a time.** On Dec 13, 2026, nine `gpt-6.2-astra` runs started in batches of two or three in the same minute (right after a usage-limit reset) each hung about 207 seconds and then failed with `workspace routing discovery timed out` (`codex_error_info: "other"`). Three parallel short `gpt-6-luna` text runs on Dec 14 all finished in 8 seconds, so the trigger is not plain concurrency; the exact cause is unknown. Rule: run image jobs and long frontier-model jobs sequentially; parallel runs of *different* tools (Codex + Claude + agy) are fine. Give each run a timeout of at least 5 minutes, and on this error rerun the job alone.
+
+⚠️ **Usage limit.** A run over the limit fails with `codex_error_info: "usage_limit_exceeded"` and a message like `You've hit your usage limit. … try again at 5:27 PM.` (local time, no date). Check before a batch, and after any failure:
+
+```bash
+# Codex's last message or error, from a --json log
+jq -r 'select(.type=="turn.failed" or .type=="error") | (.error.message // .message)' "$LOG"
+# Current limits: newest session file has a rate_limits block (not in the --json stream)
+f=$(ls -t ~/.codex/sessions/*/*/*/rollout-*.jsonl | head -1)
+grep -o '"rate_limits":{[^}]*}[^}]*}' "$f" | tail -1   # primary = 5-hour window, secondary = weekly
+date -r <resets_at>                                     # epoch seconds → local time (macOS; GNU: date -d @<n>)
+```
+
+`used_percent` near 100 on either window means wait until its `resets_at`. The JSONL event type of a limit failure in `--json` output was not captured live; the jq line above covers both `turn.failed` and `error`.
 
 ⚠️ **`codex exec` never prompts for approval.** It runs with approval policy `never`: anything the sandbox doesn't allow fails and the failure goes back to the model. `-a/--ask-for-approval` is not accepted by `codex exec` (only by the interactive `codex`). Use `--approve-for-me` to send approval requests to an automatic reviewer model instead.
 
@@ -186,11 +201,12 @@ codex remote-control start | stop | pair
 
 ## Available Models
 
-**Current.** Live catalog on Dec 8, 2026 (`codex debug models`, CLI 0.174.0), launch dates from OpenAI's launch posts and the Codex changelog, API list prices from OpenAI's pricing page.
+**Current.** Live catalog on Dec 8, 2026 (`codex debug models`, CLI 0.174.0; re-checked on 0.177.4 on Dec 14, which adds `gpt-6.3-astra`), launch dates from OpenAI's launch posts and the Codex changelog, API list prices from OpenAI's pricing page.
 
 | Model | Role | Reasoning efforts (default) | CLI context default | API price per 1M in/out |
 |-------|------|-----------------------------|---------------------|-------------------------|
-| `gpt-6.2-sol` | **Default.** "Fast, go-to model for coding and everyday work" (Nov 17, 2026; default since CLI 0.171) | low → max, **ultra** (default `low`) | 500K | $2 / $10 |
+| `gpt-6.2-sol` | **Workhorse.** "Fast, go-to model for coding and everyday work" (Nov 17, 2026; account default from CLI 0.171 until `gpt-6.3-astra` took over, seen Dec 14) | low → max, **ultra** (default `low`) | 500K | $2 / $10 |
+| `gpt-6.3-astra` | Newest Astra, in the catalog since CLI 0.177 (272K). **Availability on ChatGPT accounts varies:** on Dec 13, 2026 it failed with `model_not_found` ("not supported when using Codex with a ChatGPT account"); on Dec 14 the same Plus account ran it. Use it only with a fallback to `gpt-6.2-astra` | not checked | 272K | not checked |
 | `gpt-6.2-astra` | Frontier tier, "most capable model for complex coding and professional work" (Nov 17, 2026) | low → max, **ultra** (default `low`) | 272K | $8 / $40 |
 | `gpt-6.1-terra` | Efficient model for visual understanding and computer use (Oct 26, 2026) | low → max, **ultra** (default `low`) | 500K | $1 / $5 |
 | `gpt-6-luna` | Fast and cheap: quick edits, subagents, high volume | low → max (default `medium`) | 272K | $0.10 / $0.50 |
@@ -203,7 +219,7 @@ codex remote-control start | stop | pair
 **Leaving:** `gpt-5.6-sol` and `gpt-5.6-terra` were removed from the model picker on Dec 2, 2026 and are hidden in the catalog; they still run when named in `config.toml`, and existing threads switch to `gpt-6.2-sol` / `gpt-6.1-terra` from Dec 23, 2026.
 **Gone:** `gpt-5.5` (retired from Codex Oct 14, 2026), `gpt-5.4` / `gpt-5.4-mini`, `gpt-5.3-codex-spark`. A hidden `codex-auto-review` model backs `--approve-for-me` and the review subcommands.
 
-**Without `-m`**, Codex uses the account's recommended model: `gpt-6.2-sol` for a standard account (verified with `--ignore-user-config`). A `model` set in `~/.codex/config.toml` overrides that. Set reasoning effort via `/model` (interactive), `model_reasoning_effort` in config, or `-c model_reasoning_effort='"high"'` per call.
+**Without `-m`**, Codex uses the model in `~/.codex/config.toml` if one is set (on the audited machine: `gpt-5.6-terra`, which leaves on Dec 23), otherwise the account's recommended model. Pass `-m` whenever the model matters. The account default on Dec 14, 2026 (CLI 0.177.4, ChatGPT Plus, verified with `--ignore-user-config`): **`gpt-6.3-astra`**; it was `gpt-6.2-sol` on Dec 8. Astra has a 272K default window and uses plan limits faster, so name `-m gpt-6.2-sol` for large inputs and routine reviews. Set reasoning effort via `/model` (interactive), `model_reasoning_effort` in config, or `-c model_reasoning_effort='"high"'` per call.
 
 ### Context window
 
@@ -225,7 +241,7 @@ codex exec -c model_context_window=872000 "Review this codebase:" < all-src.txt
 | Video | ❌ | ❌ |
 | PDF | ❌ No native PDF attach (convert to images or text first) | ❌ |
 
-⚠️ **`-i` swallows the prompt.** `-i/--image <FILE>...` accepts several values, so in `codex exec -i shot.png "prompt"` the prompt becomes a second image path, and Codex exits with "No prompt provided via stdin" (verified 0.160.1). Put the prompt before `-i`, or use `--image=shot.png`.
+⚠️ **`-i` swallows the prompt.** `-i/--image <FILE>...` accepts several values, so in `codex exec -i shot.png "prompt"` the prompt becomes a second image path, and Codex exits with "No prompt provided via stdin" (exit code 1; re-verified 0.177.4). Put the prompt before `-i`, or use `--image=shot.png`.
 
 **Image input:** every current model accepts images. Attach explicitly — Codex won't browse for images on its own. Keep files under ~5MB.
 
@@ -336,7 +352,9 @@ codex exec "Summarize the README" < /dev/null
 - **`unexpected argument '--search'`**: put `--search` before `exec` (`codex --search exec …`) or use `-c web_search='"live"'`
 - **`unexpected argument '-a'` / `'--full-auto'`**: neither exists on `codex exec`; pick a `--sandbox` (and `--approve-for-me` if you want automatic approvals)
 - **Hangs with no output**: stdin is an open pipe — add `< /dev/null`
-- **Model not available**: some models (e.g. `gpt-6.2-astra`) depend on plan; check `codex debug models`
+- **Model not available** (`model_not_found`, "not supported when using Codex with a ChatGPT account"): the catalog lists models the account may not be allowed to run; fall back to `gpt-6.2-astra` / `gpt-6.2-sol`
+- **`workspace routing discovery timed out`** after ~3.5 minutes: seen with several runs started at once; rerun the job alone
+- **`usage_limit_exceeded`** ("try again at <time>"): see the usage-limit note under Non-Interactive Usage
 - **Sandbox permission denied**: change `-s` or add `--add-dir`
 
 ### Fallback Strategy

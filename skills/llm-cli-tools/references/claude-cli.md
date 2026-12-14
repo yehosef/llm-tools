@@ -308,4 +308,4 @@ claude -p "Compare ./before.png and ./after.png — what changed?"
 - **Budget exceeded**: raise `--max-budget-usd` or start a new session
 
 ### Fallback Strategy
-If Claude is unavailable, use Codex with its default model (`gpt-6.2-sol`) for quality or `-m gpt-6-luna` for speed. Gemini is a fallback only for supported enterprise or paid API-key accounts.
+If Claude is unavailable, use Codex with `-m gpt-6.2-sol` for quality or `-m gpt-6-luna` for speed. Gemini is a fallback only for supported enterprise or paid API-key accounts.

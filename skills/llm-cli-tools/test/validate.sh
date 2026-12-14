@@ -95,12 +95,12 @@ fi
 HAS_AGY=false
 if command -v agy >/dev/null 2>&1; then
   pass "agy installed ($(agy --version 2>&1 | head -1))"
-  # Live tests need a signed-in session; `agy models` fails fast when signed out
-  AGY_MODELS=$(run_verbose 15 agy models || true)
-  if [ -n "$AGY_MODELS" ] && ! echo "$AGY_MODELS" | grep -qi "sign in"; then
+  # Live tests need a signed-in session; `agy login --status` exits 0 when signed in
+  if run_quiet 15 agy login --status >/dev/null; then
     HAS_AGY=true
+    pass "agy login --status reports signed in"
   else
-    skip "agy live calls" "not signed in — run \`agy\` once to authenticate"
+    skip "agy live calls" "not signed in — run \`agy login\`"
   fi
 else
   skip "agy (Antigravity)" "not installed"
@@ -253,9 +253,9 @@ echo "-------------------------------------------------------------------"
 # what the docs claim, the skill is already stale. Failing loudly here
 # surfaces that rot early. Update both docs and these assertions together.
 
-# Verified 2026-12-08 (Codex 0.174.0, Claude Code 2.1.339)
-DOCS_CODEX_ACCOUNT_DEFAULT="gpt-6.2-sol"   # what `codex exec` picks with no `model` in config.toml
-DOCS_CODEX_KNOWN="gpt-6.2-sol gpt-6.2-astra gpt-6.1-terra gpt-6.1-sol gpt-6-astra gpt-6-sol gpt-6-luna gpt-5.6-sol gpt-5.6-terra gpt-5.6-luna"  # a user config may pick any of these
+# Verified 2026-12-08 (Codex 0.174.0, Claude Code 2.1.339); Codex catalog re-checked 2026-12-14 (0.177.4)
+DOCS_CODEX_ACCOUNT_DEFAULT="gpt-6.3-astra"  # was gpt-6.2-sol until Dec 2026;   # what `codex exec` picks with no `model` in config.toml
+DOCS_CODEX_KNOWN="gpt-6.3-astra gpt-6.2-sol gpt-6.2-astra gpt-6.1-terra gpt-6.1-sol gpt-6-astra gpt-6-sol gpt-6-luna gpt-5.6-sol gpt-5.6-terra gpt-5.6-luna"  # a user config may pick any of these
 # alias=expected-full-id (fable skipped: ~10x the cost of sonnet per call)
 DOCS_CLAUDE_ALIASES="opus=claude-opus-5-5 sonnet=claude-sonnet-5-5 haiku=claude-haiku-5-5"
 # Lean flags documented in claude-cli.md for cheap, clean-context calls
@@ -313,6 +313,17 @@ if $HAS_CODEX; then
   else
     fail "codex --search placement" "parsing changed — update the web-search examples"
   fi
+
+  # -i takes several values: an image flag BEFORE the prompt swallows the prompt.
+  # Fails before any model call, so this costs nothing.
+  IMG_TMP_DIR=$(mktemp -d); IMG_TMP="$IMG_TMP_DIR/x.png"; printf '\x89PNG\r\n' > "$IMG_TMP"
+  RESULT=$(run_verbose 30 bash -c 'codex exec --skip-git-repo-check -s read-only -i "'"$IMG_TMP"'" "Describe" < /dev/null' || true)
+  if echo "$RESULT" | grep -q "No prompt provided"; then
+    pass "codex -i before the prompt swallows it (matches docs: prompt goes first)"
+  else
+    fail "codex -i order" "-i no longer swallows a following prompt — update the -i warnings. Got: $(echo "$RESULT" | tail -2)"
+  fi
+  rm -rf "$IMG_TMP_DIR"
 
   # Removed flags the docs tell people not to use
   if codex exec --full-auto --help >/dev/null 2>&1; then
@@ -405,6 +416,28 @@ if $HAS_CODEX; then
   rm -f "$CX_SCHEMA" "$CX_OUT"
 fi
 
+if $HAS_AGY && command -v jq >/dev/null 2>&1; then
+  # Headless permissions: default (Auto) mode runs shell commands; accept-edits denies
+  # them silently (exit 0, status SUCCESS, empty response, denied_actions set).
+  AGY_DIR=$(mktemp -d); echo "hello" > "$AGY_DIR/f.txt"
+  AGY_P='Run the shell command `wc -c f.txt` and reply with its output only.'
+  RESULT=$(cd "$AGY_DIR" && run_quiet 120 agy -p "$AGY_P" --output-format json < /dev/null || true)
+  if echo "$RESULT" | jq -e '.denied_actions == null and (.response | test("6"))' >/dev/null 2>&1; then
+    pass "agy default mode runs shell commands headlessly"
+  elif echo "$RESULT" | grep -qi "quota"; then
+    skip "agy default mode command" "Antigravity quota used up (\`agy usage\` shows the reset time)"
+  else
+    fail "agy default mode command" "expected wc output and no denied_actions. Got: $(echo "$RESULT" | head -c 200)"
+  fi
+  RESULT=$(cd "$AGY_DIR" && run_quiet 120 agy -p "$AGY_P" --mode accept-edits --output-format json < /dev/null || true)
+  if echo "$RESULT" | jq -e '.status == "SUCCESS" and (.denied_actions | length > 0)' >/dev/null 2>&1; then
+    pass "agy --mode accept-edits silently denies commands (matches docs: never use it headless)"
+  else
+    fail "agy accept-edits" "behaviour changed — re-audit the permission table in antigravity-cli.md. Got: $(echo "$RESULT" | head -c 200)"
+  fi
+  rm -rf "$AGY_DIR"
+fi
+
 echo ""
 
 # -------------------------------------------------------------------
@@ -437,6 +470,30 @@ else
     fail "codex image generation" "no PNG in $IMG_DIR. Codex said: $LAST"
   fi
   rm -f "$IMG_LOG"
+fi
+
+# agy image edit: default mode, input as @file, output in the working directory
+if ! $HAS_AGY; then
+  skip "agy image edit" "agy not installed or not signed in"
+elif [ "${LLM_TOOLS_TEST_IMAGE:-0}" != "1" ]; then
+  skip "agy image edit" "opt-in: set LLM_TOOLS_TEST_IMAGE=1 (uses the weekly Antigravity quota)"
+elif ! command -v sips >/dev/null 2>&1 && ! command -v magick >/dev/null 2>&1; then
+  skip "agy image edit" "needs sips (macOS) or ImageMagick to make the source image"
+else
+  AGY_IMG_DIR=$(mktemp -d)
+  if command -v magick >/dev/null 2>&1; then
+    magick -size 256x256 xc:white -fill red -draw "circle 128,128 128,40" "$AGY_IMG_DIR/src.png"
+  else
+    # sips cannot draw; convert any built-in macOS image to a small PNG as the source
+    sips -s format png -z 256 256 /System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericDocumentIcon.icns --out "$AGY_IMG_DIR/src.png" >/dev/null 2>&1
+  fi
+  RESULT=$(cd "$AGY_IMG_DIR" && run_quiet 300 agy -p "Edit the image @src.png: make the background pale yellow, keep everything else unchanged. Save the result as ./out.png, same size. Reply with the saved path only." --output-format json --print-timeout 5m < /dev/null || true)
+  if [ -s "$AGY_IMG_DIR/out.png" ] && [ "$(head -c 4 "$AGY_IMG_DIR/out.png" | tail -c 3)" = "PNG" ]; then
+    pass "agy edits an image headlessly in default mode (out.png written)"
+  else
+    fail "agy image edit" "no out.png. JSON: $(echo "$RESULT" | jq -c '{status,denied_actions,error}' 2>/dev/null | head -c 200)"
+  fi
+  rm -rf "$AGY_IMG_DIR"
 fi
 
 echo ""

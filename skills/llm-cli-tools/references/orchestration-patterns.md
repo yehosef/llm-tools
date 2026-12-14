@@ -4,6 +4,8 @@ Detailed patterns for multi-model LLM orchestration.
 
 ## Parallel Execution Patterns
 
+> **One Codex job per batch.** Every pattern below starts at most one `codex exec` at a time. Several Codex runs started together (image or long `gpt-6.2-astra` jobs, Dec 13, 2026) each hung ~3.5 minutes and failed with `workspace routing discovery timed out`; queue Codex jobs and parallelise across tools instead. agy runs take `@file` instead of stdin and must stay in the default mode (see `antigravity-cli.md`).
+
 ### Fire-and-Wait (Consensus)
 
 Run all models in parallel, wait for all, synthesize results.
@@ -323,7 +325,7 @@ Route tasks to appropriate model tier based on complexity, not just size.
 
 **Tier 2 - Balanced** (medium complexity):
 - Code review, refactoring suggestions, documentation
-- Use: `gemini -p -m gemini-3.6-flash`, `claude --model sonnet`, `codex exec` (default `gpt-6.2-sol`)
+- Use: `gemini -p -m gemini-3.6-flash`, `claude --model sonnet`, `codex exec -m gpt-6.2-sol`
 
 **Tier 3 - Quality** (complex reasoning):
 - Architecture decisions, security audits, complex debugging

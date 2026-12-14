@@ -107,7 +107,7 @@ Ask for a shape (square, wide landscape, tall portrait) and resize or crop to ex
 ## Several images
 
 - **One call, several images:** say how many, describe each, and ask for one tool call each. All files land in the same thread folder in the order requested, and Codex lists the paths in order. Verified: two images in 69 seconds.
-- **Independent assets in parallel:** one `codex exec` per asset in the background, each with its own `$LOG`, then `wait`.
+- **Independent assets: one at a time.** Run one `codex exec` per asset sequentially, each with its own `$LOG`. Batches of parallel `gpt-6.2-astra` runs on Dec 13, 2026 each hung ~3.5 minutes and failed with `workspace routing discovery timed out`. To produce assets in parallel, send one to Codex and another to agy (see Fallbacks).
 - **A cheap driver model is enough.** The Codex model only writes the tool call; gpt-image-2 renders. `-m gpt-6-luna -c model_reasoning_effort='"low"'` produced correct images, including exact poster text. Each call still sends about 65K input tokens of Codex harness, mostly cached.
 
 ## Cost
@@ -165,11 +165,19 @@ Show the user the image where the client can display files, and state the saved 
 | `WARNING: This thread is configured to ask a human for approval` on stderr (Codex 0.174+) | `codex exec` rejects approval requests, and a read-only image run makes none | Ignore it |
 | Wrong pixel size | The tool picks from its own sizes | Resize or crop locally |
 | Misspelled text in the image | Hard words | Resume and spell the word letter by letter |
+| `You've hit your usage limit … try again at <time>` (`usage_limit_exceeded`) | Plan limit; images use it 3–5× faster | Wait until that time, or use agy. Check the limits before a batch: see "Usage limit" in `codex-cli.md` |
+| `workspace routing discovery timed out` after ~3.5 minutes | Several Codex runs started at once | Rerun the job alone |
 | Codex unavailable or out of quota | — | Use a fallback below |
 
 ## Fallbacks
 
-1. **Antigravity CLI:** `agy -p "Generate … and save it as ./out.png"`. A built-in image subagent handles it headlessly on an individual Google account (verified Dec 8, 2026, about 43 seconds). See `antigravity-cli.md`.
+1. **Antigravity CLI (`agy`)**, Google's Nano Banana 2 image model, not selectable. Generation and editing both work headlessly (verified Dec 14, 2026: generation 35 s, edits 41–62 s). Run it from the output folder, input as `@file`, **default mode only**:
+   ```bash
+   cd ./public && agy -p "Edit the image @hero.jpg: <change>; keep everything else. Save the result as ./hero-v2.png. Reply with the saved path only." \
+     --output-format json --print-timeout 5m < /dev/null > /tmp/agy.json
+   jq -c '{status, denied_actions}' /tmp/agy.json; test -s hero-v2.png
+   ```
+   Never add `--mode accept-edits`: shell commands are then denied, and the run exits 0 with `SUCCESS` and no image. Check `denied_actions` and the file every time. Details and the permission table: `antigravity-cli.md`.
 2. **SVG written by Claude** for simple marks, diagrams and icons.
 3. **Gemini CLI `nanobanana` extension:** needs its own `NANOBANANA_API_KEY` and runs as slash commands inside a session; untested headless. See `gemini-cli.md`.
 4. **Codex's API path:** the bundled `imagegen` skill has a `scripts/image_gen.py` CLI that calls the Image API with `OPENAI_API_KEY`. It exposes exact size (any width×height with edges in multiples of 16, longest edge ≤ 3840, ratio ≤ 3:1), quality and variant count. Use it only when the user asks for API-level control.

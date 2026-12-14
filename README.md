@@ -25,12 +25,13 @@ Claude will orchestrate the appropriate tools and synthesize the results.
 | Task Type | Primary Model | Why |
 |-----------|---------------|-----|
 | Large context (>450k) | Claude opus/sonnet or supported Gemini accounts | 1M context on every Claude plan (Codex CLI defaults to 500K on `gpt-6.2-sol`, raisable to 872K) |
-| Code review | Codex (default `gpt-6.2-sol`, or `codex exec review`) | Current Codex workhorse plus a dedicated review subcommand |
+| Code review | Codex `-m gpt-6.2-sol` (or `codex exec review`) | Current Codex workhorse plus a dedicated review subcommand |
 | Security audit | Claude opus (Opus 5.5, `--effort xhigh`) | Thorough analysis |
 | Quick validation | Codex `gpt-6-luna` or Claude haiku (Haiku 5.5) | Fast, lowest-cost options |
 | Reasoning/logic | Claude opus or Codex `gpt-6.2-astra` | Frontier reasoning tiers |
 | Long autonomous work | Claude fable (Fable 5.2) | Built for long-horizon agentic runs |
-| Image generation | Codex (built-in `image_gen`); Antigravity as fallback | Claude has no native image generation, so it writes the brief, has Codex render, then collects and checks the file |
+| Image generation / editing | Codex (built-in `image_gen`, one job at a time); Antigravity (Nano Banana 2, default mode only) as fallback | Claude has no native image generation, so it writes the brief, has Codex render, then collects and checks the file |
+| Gemini opinion on an individual Google account | Antigravity (`agy -p "… @file"`) | Gemini CLI no longer serves individual accounts |
 | Audio/video input | Gemini (`@file.mp3`, `@file.mp4`) | Only tool with native audio/video input |
 
 ## Supported Tools
@@ -38,9 +39,9 @@ Claude will orchestrate the appropriate tools and synthesize the results.
 | Tool | Provider | Best For |
 |------|----------|----------|
 | `gemini` | Google | 1M context, video/audio/PDF input, research — for enterprise/paid API-key users (Gemini 4 Hydrogen / 3.1 Pro / 3.6 Flash) |
-| `codex` | OpenAI | ChatGPT/OpenAI models from the terminal: code review and agentic coding with the GPT-6.2 family (6.2 Sol, 6.2 Astra, 6.1 Terra, Luna); built-in image generation and live web search |
+| `codex` | OpenAI | ChatGPT/OpenAI models from the terminal: code review and agentic coding with the GPT-6.2 family (6.2 Sol, 6.2 Astra, 6.1 Terra, Luna; 6.3 Astra where the account allows it); built-in image generation and live web search |
 | `claude` | Anthropic | Security analysis, long-running work with Fable 5.2, Opus 5.5 reasoning, Sonnet 5.5 daily coding, Haiku 5.5 cheap checks; 1M context |
-| `agy` (Antigravity) | Google | Gemini access for individual Google accounts (free/Pro/Ultra): Gemini 4 Hydrogen on a weekly quota, with headless image generation |
+| `agy` (Antigravity) | Google | Gemini access for individual Google accounts (free/Pro/Ultra): Gemini 4 Hydrogen on a weekly quota, with headless image generation and editing (Nano Banana 2) |
 
 > **Gemini consumer transition:** Gemini CLI stopped serving free, Google AI Pro, and Google AI Ultra accounts on June 18, 2026. Google directs those users to Antigravity CLI. Gemini CLI remains supported for Gemini Code Assist Standard/Enterprise and paid Gemini or Enterprise Agent Platform API keys.
 
